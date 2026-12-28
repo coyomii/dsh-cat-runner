@@ -3119,10 +3119,13 @@ ${curledTail(id, c, longHair)}
     // The plugin's own Settings page: preferences, the move gallery and a
     // guarded reset. Every control writes the shared stores, so the cat in
     // the composer follows each change immediately.
-    function CatSettings({ close } = {}) {
+    function CatSettings({ close, manager = false } = {}) {
       const zh = uiLanguage() === 'zh';
       const tr = (cn, en) => (zh ? cn : en);
       const stores = settingStores();
+      // The Plugins page has no visible composer cat, so live trigger buttons
+      // are only offered by the Settings dialog (where the host passes close).
+      const live = !manager && typeof close === 'function';
       const [, refresh] = React.useReducer((n) => n + 1, 0);
       const [armed, setArmed] = React.useState(false);
       const [notice, setNotice] = React.useState('');
@@ -3362,8 +3365,12 @@ ${curledTail(id, c, longHair)}
               'small',
               null,
               tr(
-                '猫猫的全部动作预览，使用默认性格和当前皮肤（「叼羽毛」用高冷型，避免追指针抢先）。系统开启「减少动态效果」时显示静帧。点「立即触发」会关闭设置，让输入框上的猫立刻做一次这个动作；会话运行中或等待处理时，部分动作要等空闲后再试。',
-                'Every move the cat can make, previewed with the default personality and your current coat (the feather card uses the aloof type so pointer play does not take over). Reduced motion shows a still frame. Trigger now closes Settings and makes the cat on your composer perform that move once; some moves wait until the session is idle.',
+                live
+                  ? '猫猫的全部动作预览，使用默认性格和当前皮肤（「叼羽毛」用高冷型，避免追指针抢先）。系统开启「减少动态效果」时显示静帧。点「立即触发」会关闭设置，让输入框上的猫立刻做一次这个动作；会话运行中或等待处理时，部分动作要等空闲后再试。'
+                  : '猫猫的全部动作预览，使用默认性格和当前皮肤（「叼羽毛」用高冷型，避免追指针抢先）。系统开启「减少动态效果」时显示静帧。想让它现场演示，到「设置 → 猫猫」点「立即触发」。',
+                live
+                  ? 'Every move the cat can make, previewed with the default personality and your current coat (the feather card uses the aloof type so pointer play does not take over). Reduced motion shows a still frame. Trigger now closes Settings and makes the cat on your composer perform that move once; some moves wait until the session is idle.'
+                  : 'Every move the cat can make, previewed with the default personality and your current coat (the feather card uses the aloof type so pointer play does not take over). Reduced motion shows a still frame. To see a move on the composer cat, use Trigger now under Settings → Cat.',
               ),
             ),
             ...GALLERY.map((gallery) =>
@@ -3385,17 +3392,19 @@ ${curledTail(id, c, longHair)}
                         h('b', null, tr(entry.zh, entry.en)),
                         h('small', null, tr(entry.zhNote, entry.enNote)),
                       ),
-                      h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'cat-trigger',
-                          'aria-label': tr('立即触发：' + entry.zh, 'Trigger now: ' + entry.en),
-                          onClick: (event) => runMove(entry, event),
-                        },
-                        tr('立即触发', 'Trigger now'),
-                      ),
-                      liveTip?.kind === entry.kind &&
+                      live &&
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'cat-trigger',
+                            'aria-label': tr('立即触发：' + entry.zh, 'Trigger now: ' + entry.en),
+                            onClick: (event) => runMove(entry, event),
+                          },
+                          tr('立即触发', 'Trigger now'),
+                        ),
+                      live &&
+                        liveTip?.kind === entry.kind &&
                         h('small', { role: 'status', className: 'cat-trigger-note' }, liveTip.text),
                     ),
                   ),
@@ -3439,6 +3448,17 @@ ${curledTail(id, c, longHair)}
             ),
           ),
       );
+    }
+    // The Plugins page shows this as the bundle's and its row's own settings
+    // page. There is no composer cat in that view, so the live trigger buttons
+    // stay in the Settings page only.
+    function CatManagerSettings({ view } = {}) {
+      if (view === 'summary') {
+        return uiLanguage() === 'zh'
+          ? '节奏、性格、皮肤、互动与动作图鉴'
+          : 'Pace, personality, coats, play and the move gallery';
+      }
+      return h(CatSettings, { manager: true });
     }
 
     // DSH rc.5 session selectors. Subscribe to flags only, never draft or reply text.
@@ -3525,6 +3545,27 @@ ${curledTail(id, c, longHair)}
               id: 'composer-cat',
             },
             CatNavIcon,
+          ),
+        );
+        // DSH's Plugins page hosts a bundle's own settings page through these
+        // keyed slots. Keep the Settings section too; both renders share the
+        // same CatSettings component and localStorage preferences.
+        ctx.slots.inject('plugins.bundle.config', () =>
+          ctx.slots.register(
+            {
+              name: 'plugins.bundle.config',
+              key: '@local/dsh-cat-runner',
+            },
+            CatManagerSettings,
+          ),
+        );
+        ctx.slots.inject('plugins.row.config', () =>
+          ctx.slots.register(
+            {
+              name: 'plugins.row.config',
+              key: '@local/dsh-cat-runner#cat-runner',
+            },
+            CatManagerSettings,
           ),
         );
         ctx.slots.inject('conversation.input.overlay', () =>

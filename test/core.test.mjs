@@ -23,7 +23,7 @@ function load(seed = 42, browser = {}, globals = {}, transform = (code) => code)
   runInNewContext(
     transform(source).replace(
       /return \{\s+inject: \['slots'\]/,
-      "return { buildTrack, pointOnTrack, createBehavior, canStart, tiers, scenes, CSS, chatActivity, interactionKind, turnReaction, SKINS, SKIN_KEY, catArt, validSkin, currentSkin, selectSkin, subscribeSkin, mousePlay, characters, chooseScene, options, readOptions, settingStores, restoreDefaults, GALLERY, drivers, stageBehavior, stageStep, STAGE, mount, triggerMove, demoRunning, CatSettings, inject: ['slots']",
+      "return { buildTrack, pointOnTrack, createBehavior, canStart, tiers, scenes, CSS, chatActivity, interactionKind, turnReaction, SKINS, SKIN_KEY, catArt, validSkin, currentSkin, selectSkin, subscribeSkin, mousePlay, characters, chooseScene, options, readOptions, settingStores, restoreDefaults, GALLERY, drivers, stageBehavior, stageStep, STAGE, mount, triggerMove, demoRunning, CatSettings, CatManagerSettings, inject: ['slots']",
     ),
     { window, Math: math, ...globals },
   );
@@ -39,12 +39,20 @@ const advance = (b, seconds) => {
 const ready = { ready: true, running: false, failed: false, sending: false };
 const running = { ...ready, running: true, turn: 7, open: true };
 
-test('registers its own settings page, nav icon and the original overlay', () => {
+test('registers its settings page, Plugin Manager pages, nav icon and the original overlay', () => {
   const entries = new Map();
   load().apply({
     slots: {
       inject(name, fn) {
-        assert(['settings.section', 'settings.section.icon', 'conversation.input.overlay'].includes(name));
+        assert(
+          [
+            'settings.section',
+            'settings.section.icon',
+            'plugins.bundle.config',
+            'plugins.row.config',
+            'conversation.input.overlay',
+          ].includes(name),
+        );
         fn();
       },
       register(config, component) {
@@ -57,6 +65,10 @@ test('registers its own settings page, nav icon and the original overlay', () =>
   assert.equal(page.id, 'composer-cat');
   assert.equal(typeof page.label, 'function');
   assert.equal(entries.get('settings.section.icon').id, 'composer-cat');
+  assert.equal(entries.get('plugins.bundle.config').name, 'plugins.bundle.config');
+  assert.equal(entries.get('plugins.bundle.config').key, '@local/dsh-cat-runner');
+  assert.equal(entries.get('plugins.row.config').name, 'plugins.row.config');
+  assert.equal(entries.get('plugins.row.config').key, '@local/dsh-cat-runner#cat-runner');
   const registration = entries.get('conversation.input.overlay');
   assert.equal(registration.id, 'composer-cat');
   assert.equal(registration.order, 30);
@@ -831,6 +843,28 @@ test('every gallery card offers Trigger now, closes Settings, and starts the liv
     frames++;
   }
   assert.equal(cat.mod.demoRunning(), false);
+
+  // The Plugins page hosts the same settings page, but without live triggers
+  // (there is no composer cat in that view).
+  const managerTree = cat.mod.CatSettings({ manager: true });
+  const manager = { triggers: 0, moves: 0, buttons: 0 };
+  (function walk(node) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (node.type === 'button') manager.buttons++;
+    if (node.type === 'button' && node.props?.className === 'cat-trigger') manager.triggers++;
+    if (node.props?.className === 'dsh-cat-move') manager.moves++;
+    for (const child of node.children || []) walk(child);
+  })(managerTree);
+  assert.equal(manager.triggers, 0);
+  assert.equal(manager.moves, 53);
+  assert(manager.buttons > 0, 'the manager page keeps the settings controls');
+  const summary = cat.mod.CatManagerSettings({ view: 'summary' });
+  assert.equal(typeof summary, 'string');
+  assert(summary.length > 0);
+  const managerPage = cat.mod.CatManagerSettings({ view: 'page' });
+  assert.equal(typeof managerPage.type, 'function');
+  assert.equal(managerPage.props.manager, true);
   cat.dispose();
 });
 test('the chase yields to typing, host requests and a shrunken card', () => {
