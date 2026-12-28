@@ -23,7 +23,7 @@ function load(seed = 42, browser = {}) {
   runInNewContext(
     source.replace(
       /return \{\s+inject: \['slots'\]/,
-      "return { buildTrack, pointOnTrack, createBehavior, canStart, tiers, scenes, CSS, chatActivity, interactionKind, turnReaction, SKINS, SKIN_KEY, catArt, validSkin, currentSkin, selectSkin, subscribeSkin, mousePlay, characters, chooseScene, inject: ['slots']",
+      "return { buildTrack, pointOnTrack, createBehavior, canStart, tiers, scenes, CSS, chatActivity, interactionKind, turnReaction, SKINS, SKIN_KEY, catArt, validSkin, currentSkin, selectSkin, subscribeSkin, mousePlay, characters, chooseScene, options, readOptions, settingStores, restoreDefaults, GALLERY, drivers, stageBehavior, stageStep, STAGE, inject: ['slots']",
     ),
     { window, Math: math },
   );
@@ -39,12 +39,12 @@ const advance = (b, seconds) => {
 const ready = { ready: true, running: false, failed: false, sending: false };
 const running = { ...ready, running: true, turn: 7, open: true };
 
-test('registers the native display preference and keeps the original overlay', () => {
+test('registers its own settings page, nav icon and the original overlay', () => {
   const entries = new Map();
   load().apply({
     slots: {
       inject(name, fn) {
-        assert(['settings.general.group.display.item', 'conversation.input.overlay'].includes(name));
+        assert(['settings.section', 'settings.section.icon', 'conversation.input.overlay'].includes(name));
         fn();
       },
       register(config, component) {
@@ -53,7 +53,10 @@ test('registers the native display preference and keeps the original overlay', (
       },
     },
   });
-  assert.equal(entries.get('settings.general.group.display.item').id, 'composer-cat-skin');
+  const page = entries.get('settings.section');
+  assert.equal(page.id, 'composer-cat');
+  assert.equal(typeof page.label, 'function');
+  assert.equal(entries.get('settings.section.icon').id, 'composer-cat');
   const registration = entries.get('conversation.input.overlay');
   assert.equal(registration.id, 'composer-cat');
   assert.equal(registration.order, 30);
@@ -176,6 +179,139 @@ test('original running pace and leg timing stop when petted', () => {
 test('the mounted cat keeps its overhang from adding horizontal scroll to the conversation', () => {
   const { CSS } = load();
   assert.match(CSS, /\[data-conversation-scroll\]:has\(\.dsh-cat-runner\)\s*\{\s*overflow-x:\s*clip;/);
+});
+
+const { GALLERY, drivers, stageBehavior, stageStep, STAGE } = load();
+const moves = GALLERY.flatMap((group) => group.items);
+
+test('the gallery covers every timed scene and every reaction with bilingual notes', () => {
+  const ids = moves.map((entry) => entry.kind);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const row of tiers) for (const id of row.kinds) assert(ids.includes(id), 'missing ' + id);
+  for (const id of [
+    'pet',
+    'belly',
+    'cursor',
+    'feather',
+    'rescue',
+    'idle',
+    'wake',
+    'typing',
+    'send',
+    'wait',
+    'doze',
+    'think',
+    'write',
+    'tool',
+    'approval',
+    'question',
+    'review',
+    'end',
+    'stop',
+    'error',
+  ])
+    assert(ids.includes(id), 'missing ' + id);
+  for (const entry of moves) {
+    for (const text of [entry.zh, entry.en, entry.zhNote, entry.enNote])
+      assert(typeof text === 'string' && text.length > 0, entry.kind);
+    assert(drivers[entry.drive], entry.kind + ' has no driver');
+    assert(entry.kinds.length > 0);
+  }
+});
+
+test('every gallery preview replays its own move on the stage track', () => {
+  const stage = buildTrack(STAGE.width, STAGE.height, STAGE.radius);
+  assert(stage.segments[0].length > 74);
+  for (const entry of moves) {
+    const ctx = stageBehavior(entry);
+    const seen = new Set();
+    for (let i = 0; i < 600; i++) {
+      const pose = stageStep(ctx, entry, 1 / 30);
+      if (entry.kinds.includes(pose.kind)) seen.add(pose.kind);
+      if (i % 15 === 0)
+        for (const value of Object.values(pose))
+          if (typeof value === 'number') assert(Number.isFinite(value), entry.kind);
+    }
+    for (const kind of entry.kinds) assert(seen.has(kind), entry.kind + ' never shows ' + kind);
+  }
+});
+
+test('long preview sessions keep returning each move to the top centre', () => {
+  const top = buildTrack(STAGE.width, STAGE.height, STAGE.radius).segments[0];
+  const centre = top.x1 + top.length / 2;
+  for (const entry of moves.filter((row) => ['scene', 'pet', 'belly'].includes(row.drive))) {
+    const ctx = stageBehavior(entry);
+    let before;
+    let starts = 0;
+    for (let i = 0; i < 900; i++) {
+      const pose = stageStep(ctx, entry, 1 / 30);
+      if (pose.kind === entry.kind && before !== entry.kind) {
+        starts++;
+        assert.equal(pose.point.angle, 0, entry.kind + ' should start on the top edge');
+        assert(
+          Math.abs(pose.point.x - centre) <= 6,
+          entry.kind + ' should start near the top centre, got ' + pose.point.x,
+        );
+      }
+      before = pose.kind;
+    }
+    assert(starts >= 2, entry.kind + ' should loop in the preview: ' + starts);
+  }
+});
+
+test('the idle previews really curl up, and a long still scan reaches the wake-up', () => {
+  for (const kind of ['idle', 'wake']) {
+    const entry = moves.find((row) => row.kind === kind);
+    const ctx = stageBehavior(entry);
+    const counts = {};
+    let last;
+    for (let i = 0; i < 1800; i++) {
+      const pose = stageStep(ctx, entry, 1 / 30);
+      counts[pose.kind] = (counts[pose.kind] || 0) + 1;
+      if (i < 480 && entry.kinds.includes(pose.kind)) last = pose.kind;
+    }
+    assert(counts.idle >= 1800 * 0.4, kind + ' should mostly show idle: ' + JSON.stringify(counts));
+    assert(counts.wake > 0, kind + ' should wake up: ' + JSON.stringify(counts));
+    assert.equal(last, 'wake', kind + ' should reach its wake-up frame in a 16 second still scan');
+  }
+});
+
+test('restoring defaults resets the coat, the play switch and every option', () => {
+  const data = new Map();
+  const browser = {
+    localStorage: { getItem: (k) => data.get(k), setItem: (k, v) => data.set(k, v) },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const m = load(3, browser);
+  const stores = m.settingStores();
+  m.selectSkin('ragdoll');
+  stores.mousePlay.write(false);
+  const changed = {
+    personality: 'imp',
+    pace: 'patrol',
+    events: 'often',
+    size: 'large',
+    speed: 'fast',
+    petting: 'off',
+    work: 'off',
+    night: 'on',
+  };
+  for (const [key, value] of Object.entries(changed)) m.options[key].write(value);
+  assert.deepEqual({ ...m.readOptions() }, changed);
+  m.restoreDefaults(stores);
+  assert.equal(m.currentSkin(), 'orange');
+  assert.equal(stores.mousePlay.read(), true);
+  assert.deepEqual({ ...m.readOptions() }, {
+    personality: 'mellow',
+    pace: 'stroll',
+    events: 'normal',
+    size: 'normal',
+    speed: 'normal',
+    petting: 'on',
+    work: 'on',
+    night: 'off',
+  });
 });
 
 test('only start poses in suitable places', () => {

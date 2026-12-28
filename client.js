@@ -839,6 +839,11 @@ ${curledTail(id, c, longHair)}
         wave(null, time);
         if (!enabled && lure) set('run');
       }
+      // Lets the settings gallery return the cat to a chosen point on the lap
+      // without touching timers or the selected move.
+      function place(fraction) {
+        phase = ((fraction % 1) + 1) % 1;
+      }
       function tease(pointer, track) {
         waitingPointer = null;
         const elapsed = time - since;
@@ -1311,7 +1316,8 @@ ${curledTail(id, c, longHair)}
           opacity: is('rescue') ? ease((scenes.rescue - e) / 0.25) : scenes[kind] ? amount(kind, 0.22) : 1,
         };
       }
-      return { tick, touch, sync, activity, tease, setMousePlay, configure };
+      // `force` lets the settings gallery replay one move on its own instance.
+      return { tick, touch, sync, activity, tease, setMousePlay, configure, force: set, place };
     }
 
     const { sin, cos, PI } = Math;
@@ -2451,49 +2457,423 @@ ${curledTail(id, c, longHair)}
       };
     }
 
+    // A gallery entry replays one move on its own behaviour instance, so the
+    // preview shows the real state machine instead of a separate animation.
+    const STAGE = { width: 120, height: 44, radius: 16 };
+    const galleryMove = (kind, zh, en, zhNote, enNote, drive = 'scene', extra = {}) => ({
+      kind,
+      zh,
+      en,
+      zhNote,
+      enNote,
+      drive,
+      kinds: [kind],
+      ...extra,
+    });
+    const GALLERY = [
+      {
+        zh: '日常',
+        en: 'Everyday',
+        items: [
+          galleryMove('knead', '踩奶', 'Kneading', '两只前爪轮流按压。', 'Presses the front paws in turn.'),
+          galleryMove('wash', '洗脸', 'Washing', '抬起前爪擦脸。', 'Wipes its face with a paw.'),
+          galleryMove('nap', '趴睡', 'Nap', '趴下打盹。', 'Dozes on its belly.'),
+          galleryMove('curl', '蜷睡', 'Curled nap', '蜷成一团，把脸靠在尾巴上。', 'Curls up with its face on its tail.'),
+          galleryMove('stretch', '伸懒腰', 'Stretch', '身体拉长再收回。', 'Stretches out long.'),
+          galleryMove('yawn', '哈欠', 'Yawn', '张大嘴打个哈欠。', 'Opens wide for a yawn.'),
+          galleryMove('ponder', '发呆', 'Daydream', '歪头冒出一个问号。', 'Tilts its head with a question mark.'),
+          galleryMove('purr', '呼噜', 'Purr', '眯眼呼噜，冒爱心。', 'Purrs with happy eyes.'),
+          galleryMove('loaf', '揣手', 'Loaf', '收起前爪趴好。', 'Tucks its front paws away.'),
+          galleryMove('zoom', '冲刺', 'Zoomies', '突然加速绕框狂奔。', 'Suddenly sprints around the box.'),
+          galleryMove('chase', '追尾巴', 'Tail chase', '回头追自己的尾巴。', 'Turns back to chase its own tail.'),
+          galleryMove('pom', '抱球兔子蹬', 'Pom-pom kick', '拍飞毛球、扑住，后腿轮流蹬。', 'Bats a pom-pom, pounces, then kicks it.'),
+        ],
+      },
+      {
+        zh: '小剧场',
+        en: 'Little plays',
+        items: [
+          galleryMove('butterfly', '扑蝴蝶', 'Butterfly', '盯住蝴蝶，压低身体扑上去。', 'Stalks and pounces on a butterfly.'),
+          galleryMove('yarn', '拍毛线球', 'Yarn ball', '拨弄滚动的毛线球。', 'Nudges a rolling yarn ball.'),
+          galleryMove('fish', '吃鱼', 'Fish snack', '叼起小鱼吃掉。', 'Grabs and eats a little fish.'),
+          galleryMove('brake', '急刹车', 'Sudden brake', '跑太快，急刹停住。', 'Brakes hard from a sprint.'),
+          galleryMove('bubble', '戳泡泡', 'Bubble', '伸爪戳破泡泡。', 'Pops a floating bubble.'),
+          galleryMove('leaf', '甩落叶', 'Falling leaf', '被落叶碰到，抖抖身子。', 'Shakes off a falling leaf.'),
+          galleryMove('dream', '做梦', 'Dream', '睡着梦见小鱼。', 'Dreams of fish while asleep.'),
+          galleryMove('ufo', '飞碟偷鱼', 'UFO', '飞碟用光束把鱼吸走。', 'A saucer beams the fish away.'),
+          galleryMove('bug', '头顶小虫', 'Bug', '小虫落在头顶，吓一跳。', 'A bug lands on its head.'),
+          galleryMove('portal', '纸箱传送', 'Box portal', '钻进一个纸箱，从另一个钻出。', 'Dives into one box, pops out of another.'),
+          galleryMove('mirror', '镜中猫', 'Mirror cat', '对着镜子伸爪试探。', 'Paws at a cat in the mirror.'),
+          galleryMove('pickle', '黄瓜惊魂', 'Cucumber scare', '被身后的黄瓜吓得跳起。', 'Jumps at a cucumber behind it.'),
+          galleryMove('tangle', '毛线缠身', 'Tangled', '把自己缠进毛线里。', 'Gets tangled in yarn.'),
+          galleryMove('nose', '鼻尖蝴蝶', 'Nose butterfly', '蝴蝶停在鼻尖，斗鸡眼。', 'Goes cross-eyed at a butterfly on its nose.'),
+          galleryMove('nightmare', '鲨鱼噩梦', 'Shark nightmare', '梦里的小鱼变成了鲨鱼。', 'A fish in its dream turns into a shark.'),
+        ],
+      },
+      {
+        zh: '彩蛋',
+        en: 'Rare surprises',
+        items: [
+          galleryMove('mouse', '叼老鼠', 'Mouse', '叼着老鼠绕框一圈。', 'Carries a mouse around the box.'),
+          galleryMove('fluff', '炸毛', 'Puffed up', '全身炸毛跳一下。', 'Puffs up and hops.'),
+          galleryMove('flower', '送花', 'Flower', '叼来一朵小花。', 'Brings a little flower.'),
+          galleryMove('box', '钻纸箱', 'Cardboard box', '钻进纸箱只露出头。', 'Peeks out of a cardboard box.'),
+          galleryMove('prints', '梅花脚印', 'Paw prints', '走过的地方留下梅花脚印。', 'Leaves paw prints behind.'),
+          galleryMove('nightcap', '夜间睡帽', 'Nightcap', '夜里戴着睡帽入睡。', 'Wears a nightcap to sleep (21:00–06:00).'),
+        ],
+      },
+      {
+        zh: '鼠标互动',
+        en: 'Mouse play',
+        items: [
+          galleryMove('pet', '摸头', 'Petting', '鼠标停在猫身上：眯眼冒爱心。', 'Hover the cat: happy eyes and a heart.', 'pet'),
+          galleryMove('belly', '翻肚皮', 'Belly up', '6 秒内摸够次数就翻肚皮。', 'Enough strokes in six seconds and it rolls over.', 'belly'),
+          galleryMove('cursor', '抓鼠标', 'Cursor hunt', '盯上指针，压低身体扑过去。', 'Stalks the pointer and pounces.', 'cursor', {
+            kinds: ['hunt', 'spring'],
+          }),
+          galleryMove('feather', '叼羽毛', 'Feather', '在上沿上方晃鼠标，羽毛出现。', 'Wave above the top edge to dangle a feather.', 'feather', {
+            kinds: ['hunt', 'spring'],
+            personality: 'aloof',
+          }),
+          galleryMove('rescue', '抢救小鱼干', 'Fish rescue', '飞碟放光束时把鼠标移到飞碟上。', 'Hover the saucer during its beam.', 'rescue', {
+            kinds: ['ufo', 'rescue'],
+          }),
+        ],
+      },
+      {
+        zh: '空闲',
+        en: 'Idle',
+        items: [
+          galleryMove('idle', '蜷睡', 'Idle curl', '3 分钟无操作就蜷起来睡。', 'Curls up after three idle minutes.', 'idle', {
+            kinds: ['idle', 'wake'],
+          }),
+          galleryMove('wake', '伸懒腰醒来', 'Wake up', '动动鼠标，它伸个懒腰。', 'Move the mouse and it stretches awake.', 'idle', {
+            kinds: ['idle', 'wake'],
+          }),
+        ],
+      },
+      {
+        zh: 'DSH 联动',
+        en: 'DSH reactions',
+        items: [
+          galleryMove('typing', '打字', 'Typing', '你打字时趴下，冒出键盘气泡。', 'Lies down with a keyboard bubble while you type.', 'typing'),
+          galleryMove('send', '发送', 'Sending', '跟着纸飞机短跑。', 'Sprints after the paper plane.'),
+          galleryMove('wait', '等待响应', 'Waiting', '先张望。', 'Looks around while waiting.', 'wait'),
+          galleryMove('doze', '打瞌睡', 'Dozing', '连续等待超过 50 秒。', 'Nods off after 50 seconds of waiting.', 'doze'),
+          galleryMove('think', '思考', 'Thinking', '用星星当饵钓鱼。', 'Fishes with a star as bait.', 'host'),
+          galleryMove('write', '写回复', 'Writing', '铅笔把星星连成鱼。', 'A pencil joins stars into a fish.', 'host'),
+          galleryMove('tool', '工具调用', 'Tool call', '戴安全帽，矿车装宝石。', 'Wears a hard hat and hauls gems.', 'host'),
+          galleryMove('approval', '等待授权', 'Approval', '停下等你授权。', 'Waits for your approval.', 'request'),
+          galleryMove('question', '等待回答', 'Question', '冒出问号等你回答。', 'Waits with a question bubble.', 'request'),
+          galleryMove('review', '计划审阅', 'Plan review', '拿着清单等你审阅。', 'Holds a checklist for your review.', 'request'),
+          galleryMove('end', '完成', 'Done', '跳起吞掉金鱼，炸开星星。', 'Leaps, gulps the goldfish, bursts stars.'),
+          galleryMove('stop', '停止', 'Stop', '收起爪子，显示暂停。', 'Tucks its paws and shows a pause sign.'),
+          galleryMove('error', '出错', 'Error', '耷拉耳朵，冒出汗滴。', 'Droops its ears with a sweat drop.'),
+        ],
+      },
+    ];
+
+    // Each driver keeps one behaviour instance showing one move. A driver
+    // starts from a known state and then only feeds the inputs that move
+    // needs (a hand, a pointer, a host signal), exactly like the live cat.
+    const hostState = (extra) => ({
+      ready: true,
+      running: true,
+      failed: false,
+      sending: false,
+      turn: 1,
+      open: true,
+      ...extra,
+    });
+    // Put the preview cat back on the middle of the top edge before a move, so
+    // a long session of previews never creeps around to an upside-down edge.
+    function topAnchor(b, track) {
+      const top = track.segments[0];
+      if (top.kind === 'line' && top.angle === 0) b.place(top.length / 2 / track.total);
+    }
+    const drivers = {
+      scene: {
+        run(entry, b, track, pose) {
+          b.activity();
+          if (pose.kind !== entry.kind) {
+            topAnchor(b, track);
+            b.force(entry.kind);
+          }
+        },
+      },
+      pet: {
+        run(entry, b, track, pose) {
+          if (pose.kind === 'run') topAnchor(b, track);
+          b.touch(!(pose.kind === 'pet' && pose.e > 2.2));
+        },
+      },
+      belly: {
+        run(entry, b, track, pose, time) {
+          if (pose.kind === 'belly') {
+            if (pose.e > scenes.belly - 0.15) b.touch(false);
+            return;
+          }
+          if (pose.kind === 'run') topAnchor(b, track);
+          b.touch(time % 0.3 < 0.15);
+        },
+      },
+      cursor: {
+        run(entry, b, track) {
+          b.activity();
+          b.tease({ x: STAGE.width / 2, y: -50 }, track);
+        },
+      },
+      feather: {
+        run(entry, b, track, pose, time) {
+          b.activity();
+          // Hold still once the leap is committed so the preview lands it.
+          if (pose.kind === 'spring') return;
+          b.tease({ x: STAGE.width / 2 + 28 * Math.sin(time * 12), y: -92 }, track);
+        },
+      },
+      rescue: {
+        run(entry, b, track, pose) {
+          b.activity();
+          if (pose.kind === 'ufo') {
+            if (pose.e >= 1.3 && pose.e <= 3.2) b.tease({ x: pose.point.x + 32, y: pose.point.y - 27 }, track);
+          } else if (pose.kind !== 'rescue') b.force('ufo');
+        },
+      },
+      idle: {
+        start(b, track) {
+          b.tick(181, track);
+        },
+        run(entry, b, track, pose) {
+          if (pose.kind === 'idle') {
+            if (pose.e > 3.5) b.activity();
+          } else if (pose.kind === 'run') {
+            // Let the clock cross the idle threshold again, so the preview
+            // returns to a real curled nap instead of replaying only wake.
+            b.tick(181, track);
+          } else if (pose.kind !== 'wake') b.force('idle');
+        },
+      },
+      typing: {
+        run(entry, b) {
+          b.activity(true);
+        },
+      },
+      wait: {
+        run(entry, b, track, pose) {
+          // Re-arm the wait so the preview stays on the looking-around stage.
+          if (pose.kind === 'wait' && pose.e > 20) b.sync(hostState({ running: false }));
+          else b.sync(hostState());
+        },
+      },
+      doze: {
+        start(b, track) {
+          b.sync(hostState());
+          b.tick(51, track);
+        },
+        run(entry, b) {
+          b.sync(hostState());
+        },
+      },
+      host: {
+        run(entry, b) {
+          b.sync(hostState({ mode: entry.kind }));
+        },
+      },
+      request: {
+        run(entry, b) {
+          b.sync({ ready: true, running: false, failed: false, sending: false, request: entry.kind });
+        },
+      },
+    };
+    function stageBehavior(entry) {
+      const behavior = createBehavior();
+      behavior.configure({
+        personality: entry.personality || 'mellow',
+        pace: 'patrol',
+        events: 'off',
+        size: 'normal',
+        speed: 'normal',
+        petting: 'on',
+        work: 'on',
+        night: 'off',
+      });
+      behavior.setMousePlay(true);
+      const track = buildTrack(STAGE.width, STAGE.height, STAGE.radius);
+      const driver = drivers[entry.drive];
+      if (driver.start) driver.start(behavior, track);
+      return { behavior, track, driver, time: 0 };
+    }
+    function stageStep(ctx, entry, dt) {
+      const pose = ctx.behavior.tick(dt, ctx.track);
+      ctx.time += dt;
+      ctx.driver.run(entry, ctx.behavior, ctx.track, pose, ctx.time);
+      return pose;
+    }
+    // One preview card. It animates only while on screen and shows a single
+    // representative frame when the system prefers reduced motion.
+    function stage(root, entry) {
+      if (!root) return undefined;
+      const actor = root.querySelector('[data-actor]');
+      const art = root.querySelector('[data-art]');
+      const toy = root.querySelector('[data-toy]');
+      const prints = Array.from(root.querySelectorAll('[data-print]'));
+      const ctx = stageBehavior(entry);
+      const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+      let draw = kitten(art);
+      let pose = null;
+      let frame = 0;
+      let previous = 0;
+      let lastDraw = -Infinity;
+      let visible = false;
+      let still = false;
+      function paint(before, dt) {
+        const { kind, point, height, t, e, distance } = pose;
+        actor.style.visibility = 'visible';
+        actor.style.transform = `translate3d(${(point.x - 19).toFixed(2)}px,${(point.y - 15).toFixed(2)}px,0) rotate(${point.angle.toFixed(4)}rad) translateY(${-height}px)`;
+        if (before !== kind || t - lastDraw >= 0.032 || dt === 0) {
+          // Reduced-motion stills must not leave the gait animation running.
+          const shown = { ...pose, scale: 1, moving: still ? false : pose.moving };
+          draw(shown);
+          art.style.transform = poseTransform(shown);
+          paintProp(toy, shown);
+          lastDraw = t;
+        }
+        if (kind === 'prints' || before === 'prints') {
+          prints.forEach((node, i) => {
+            const behind = (i + 1) * 19 + ((e * 77) % 19);
+            const foot = pointOnTrack(ctx.track, distance - behind);
+            node.style.transform = `translate(${foot.x}px,${foot.y}px) rotate(${foot.angle + PI / 2}rad) translateX(${i % 2 ? 2 : -2}px)`;
+            node.style.opacity =
+              kind === 'prints' && behind <= e * 77
+                ? String((1 - i / prints.length) * pose.opacity * 0.8)
+                : '0';
+          });
+        }
+      }
+      function render(dt) {
+        const before = pose?.kind;
+        pose = stageStep(ctx, entry, dt);
+        paint(before, dt);
+      }
+      function loop(now) {
+        const dt = previous ? Math.min(0.064, Math.max(0, (now - previous) / 1000)) : 0;
+        previous = now;
+        render(dt);
+        frame = requestAnimationFrame(loop);
+      }
+      function start() {
+        cancelAnimationFrame(frame);
+        previous = 0;
+        still = !!motion?.matches;
+        if (still) {
+          let sample = null;
+          // Long enough to reach the move itself, including the idle stretch
+          // that precedes its wake-up.
+          for (let i = 0; i < 480; i++) {
+            pose = stageStep(ctx, entry, 1 / 30);
+            if (entry.kinds.includes(pose.kind)) sample = pose;
+          }
+          if (sample) {
+            pose = sample;
+            paint(pose.kind, 0);
+          }
+          return;
+        }
+        render(0);
+        frame = requestAnimationFrame(loop);
+      }
+      const off = subscribeSkin((id) => {
+        draw = kitten(art, id);
+        if (pose) draw({ ...pose, scale: 1, moving: still ? false : pose.moving });
+      });
+      function onMotionChange() {
+        if (visible) start();
+      }
+      const observer =
+        typeof IntersectionObserver === 'function'
+          ? new IntersectionObserver((entries) => {
+              const next = entries.at(-1).isIntersecting;
+              if (visible === next) return;
+              visible = next;
+              if (visible) start();
+              else cancelAnimationFrame(frame);
+            })
+          : null;
+      if (observer) observer.observe(root);
+      else {
+        visible = true;
+        start();
+      }
+      if (motion) {
+        if (typeof motion.addEventListener === 'function') motion.addEventListener('change', onMotionChange);
+        else if (typeof motion.addListener === 'function') motion.addListener(onMotionChange);
+      }
+      return () => {
+        cancelAnimationFrame(frame);
+        if (observer) observer.disconnect();
+        if (motion) {
+          if (typeof motion.removeEventListener === 'function') motion.removeEventListener('change', onMotionChange);
+          else if (typeof motion.removeListener === 'function') motion.removeListener(onMotionChange);
+        }
+        off();
+      };
+    }
+
     const PICKER_CSS = `
-.dsh-cat-play{display:flex;align-items:center;gap:14px;padding:12px 0;justify-content:space-between;cursor:pointer;font-weight:500}
-.dsh-cat-play small{display:block;margin-top:3px;font-size:12px;font-weight:400;color:var(--dsw-alias-label-secondary,inherit);opacity:.82}
+.dsh-cat-page{display:flex;flex-direction:column;gap:28px;width:100%;min-width:0;padding:8px 0;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-cat-page h2{margin:0 0 -4px;font-size:18px;line-height:28px;font-weight:500}
+.dsh-cat-page h3{margin:0;font-size:13px;line-height:22px;font-weight:500}
+.dsh-cat-page h4{margin:14px 0 8px;font-size:12px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-secondary,inherit)}
+.dsh-cat-page h4:first-child{margin-top:0}
+.dsh-cat-head{display:flex;align-items:center;gap:12px;margin-top:-12px}
+.dsh-cat-head p{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary,inherit)}
+.dsh-cat-group{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dsh-cat-card{min-width:0;padding:0 16px;border:0.5px solid var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l2,#8884));border-radius:var(--dsw-radius-xl,12px);background:var(--dsw-alias-settings-card-fill,transparent)}
+.dsh-cat-card>:last-child{border-bottom:none}
+.dsh-cat-block{padding:14px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2,#8884)}
+.dsh-cat-block>small,.dsh-cat-play small{display:block;margin-top:3px;font-size:12px;font-weight:400;line-height:18px;color:var(--dsw-alias-label-secondary,inherit);opacity:.82}
+.dsh-cat-play{display:flex;align-items:center;gap:14px;padding:12px 0;justify-content:space-between;cursor:pointer;font-weight:500;border-bottom:0.5px solid var(--dsw-alias-border-l2,#8884)}
 .dsh-cat-play input[role=switch]{appearance:none;cursor:pointer;flex:none;width:38px;height:22px;border:1px solid transparent;border-radius:14px;background:#8c919b;margin:0;position:relative}
 .dsh-cat-play input[role=switch]:checked{background:#3478db}
 .dsh-cat-play input[role=switch]::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;background:white;border-radius:50%;box-shadow:0 1px 3px #0003}
 .dsh-cat-play input[role=switch]:checked::after{left:18px}
 .dsh-cat-play input:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 @media(forced-colors:active){.dsh-cat-play input[role=switch]{appearance:auto}.dsh-cat-play input[role=switch]::after{display:none}}
-.dsh-cat-panel{--cr-line:var(--dsw-alias-border-l2,#8884);container-type:inline-size;padding:10px 0;font:inherit;color:inherit}
-.dsh-cat-panel summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px;list-style:none}
-.dsh-cat-panel summary::-webkit-details-marker{display:none}
-.dsh-cat-panel summary::after{content:"";flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 4px 0 0}
-.dsh-cat-panel [open] summary::after{transform:rotate(225deg);margin-top:4px}
-.dsh-cat-panel strong{font-size:14px;font-weight:600;white-space:nowrap}
-.dsh-cat-panel small,.dsh-cat-panel .cat-meta{display:block;font-size:12px;color:var(--dsw-alias-label-secondary,inherit);opacity:.8;line-height:1.55}
-.dsh-cat-panel .cat-meta{margin-left:auto;text-align:right}
-.dsh-cat-panel .cat-content>section{border-top:1px solid var(--cr-line);padding:14px 0}
-.dsh-cat-panel .cat-content{margin-top:10px}
-.dsh-cat-panel .cat-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0 7px}
-.dsh-cat-panel .cat-choices:has(>:last-child:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr))}
-.dsh-cat-panel .cat-choices button,.dsh-cat-panel .cat-bottom button{font:inherit;font-size:13px;color:inherit;cursor:pointer;background:transparent;border:1px solid var(--cr-line);border-radius:9px;padding:7px 4px;overflow-wrap:anywhere}
-.dsh-cat-panel .cat-choices button:hover,.dsh-cat-panel .cat-bottom button:hover{background:#ed942516}
-.dsh-cat-panel .cat-choices button[aria-pressed=true]{font-weight:600;background:#eda04121;border-color:#da8d38;box-shadow:inset 0 0 0 1px #da8d38}
-.dsh-cat-panel .cat-field{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:500;padding:5px 0}
-.dsh-cat-panel select{background:transparent;color:inherit;border:1px solid var(--cr-line);border-radius:7px;padding:5px 8px;font:inherit;font-size:13px;cursor:pointer;min-width:88px}
-.dsh-cat-panel select option{background:Canvas;color:CanvasText}
-.dsh-cat-panel .cat-pair{display:grid;grid-template-columns:1fr 1fr;gap:24px}
-.dsh-cat-panel .cat-bottom{text-align:right}
-.dsh-cat-panel .cat-bottom button{padding:6px 12px}
-.dsh-cat-panel .dsh-cat-play{padding:8px 0}
-.dsh-cat-panel :focus-visible{outline:2px solid currentColor;outline-offset:2px}
-@container (max-width:410px){.dsh-cat-panel .cat-pair{grid-template-columns:1fr;gap:4px}.dsh-cat-panel .cat-choices{grid-template-columns:repeat(2,minmax(0,1fr))}.dsh-cat-panel .cat-meta{font-size:11px}}
-.dsh-coats .coat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,94px),1fr));gap:8px;margin-top:12px}
+.dsh-cat-page .cat-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 7px}
+.dsh-cat-page .cat-choices:has(>:last-child:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr))}
+.dsh-cat-page button{font:inherit;color:inherit;cursor:pointer}
+.dsh-cat-page .cat-choices button,.dsh-cat-page .cat-bottom button{font-size:13px;background:transparent;border:1px solid var(--dsw-alias-border-l2,#8884);border-radius:var(--dsw-radius-md,9px);padding:7px 4px;overflow-wrap:anywhere}
+.dsh-cat-page .cat-choices button:hover,.dsh-cat-page .cat-bottom button:hover{background:#ed942516}
+.dsh-cat-page .cat-choices button[aria-pressed=true]{font-weight:600;background:#eda04121;border-color:#da8d38;box-shadow:inset 0 0 0 1px #da8d38}
+.dsh-cat-page .cat-field{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:500;padding:12px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2,#8884)}
+.dsh-cat-page select{background:transparent;color:inherit;border:1px solid var(--dsw-alias-border-l2,#8884);border-radius:var(--dsw-radius-md,7px);padding:5px 8px;font:inherit;font-size:13px;cursor:pointer;min-width:88px}
+.dsh-cat-page select option{background:Canvas;color:CanvasText}
+.dsh-cat-page .cat-pair{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.dsh-cat-page .cat-pair .cat-field{border-bottom:none}
+.dsh-cat-page .cat-bottom{text-align:right;margin-top:10px}
+.dsh-cat-page .cat-bottom button{padding:6px 12px}
+.dsh-cat-page :focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.dsh-cat-page [role=status]{margin:8px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,inherit)}
+@media (max-width:560px){.dsh-cat-page .cat-pair{grid-template-columns:1fr;gap:0}.dsh-cat-page .cat-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dsh-coats .coat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,94px),1fr));gap:8px}
 .dsh-coats button{font:inherit;color:inherit;font-size:12px;position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;background:transparent;border:1px solid var(--dsw-alias-border-l2,#8885);border-radius:12px;padding:8px 2px;cursor:pointer;min-width:0}
 .dsh-coats button:hover{background:#ed942516}
 .dsh-coats button[aria-pressed=true]{border-color:#d8883b;background:#ed94251c;box-shadow:inset 0 0 0 1px #d8883b}
 .dsh-coats button[aria-pressed=true]::after{content:"✓";position:absolute;top:4px;right:4px;border-radius:50%;color:white;background:#9c501b;font:bold 11px/16px sans-serif;width:16px}
 .dsh-coats :focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .dsh-coat-art{display:block;width:62px;max-width:95%;aspect-ratio:76/60}
-.dsh-cat-panel summary .dsh-coat-art{width:40px;flex:none}
+.dsh-cat-head .dsh-coat-art{width:44px;flex:none}
 .dsh-coat-art svg{display:block;width:100%;height:100%;overflow:visible}
-.dsh-coats [role=status]{font-size:12px;margin:8px 0 0}
+.dsh-cat-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:10px}
+.dsh-cat-move{margin:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0 10px;border:0.5px solid var(--dsw-alias-border-l2,#8884);border-radius:var(--dsw-radius-xl,12px);background:var(--dsw-alias-bg-layer-1,transparent)}
+.dsh-cat-move figcaption{text-align:center;padding:0 8px}
+.dsh-cat-move b{display:block;font-size:13px;font-weight:500;line-height:20px}
+.dsh-cat-move small{display:block;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,inherit)}
+.dsh-cat-stage{position:relative;width:236px;max-width:100%;height:176px;overflow:hidden;pointer-events:none}
+.dsh-cat-stage .dsh-cat-runner{left:55px;top:96px}
+.dsh-cat-stage-box{position:absolute;left:45px;top:86px;width:140px;height:64px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2,#8884);border-radius:16px;background:var(--dsw-alias-bg-layer-1,transparent)}
+.dsh-cat-stage-box::before{content:"";position:absolute;left:12px;right:12px;top:13px;height:5px;border-radius:3px;background:var(--dsw-alias-border-l1,#8883)}
+.dsh-cat-stage-box::after{content:"";position:absolute;left:12px;width:22px;bottom:10px;height:7px;border-radius:4px;background:var(--dsw-alias-border-l1,#8883)}
 `;
 
     function thumbnail(node, id) {
@@ -2507,6 +2887,33 @@ ${curledTail(id, c, longHair)}
         thumbnail(ref.current, id);
       }, [id]);
       return h('span', { ref, className: 'dsh-coat-art', 'aria-hidden': true });
+    }
+    function Stage({ entry }) {
+      const ref = useRef(null);
+      useEffect(() => stage(ref.current, entry), [entry]);
+      return h(
+        'div',
+        { className: 'dsh-cat-stage', ref, 'aria-hidden': true },
+        h('div', { className: 'dsh-cat-stage-box' }),
+        h(
+          'div',
+          { className: 'dsh-cat-runner' },
+          ...Array.from({ length: 5 }, (_, i) =>
+            h('div', {
+              'data-print': '',
+              key: i,
+              style: { opacity: 0 },
+              dangerouslySetInnerHTML: { __html: PAW },
+            }),
+          ),
+          h(
+            'div',
+            { 'data-actor': '', style: { visibility: 'hidden' } },
+            h('div', { 'data-art': '' }),
+            h('div', { 'data-toy': '' }),
+          ),
+        ),
+      );
     }
 
     const paceNames = {
@@ -2525,20 +2932,70 @@ ${curledTail(id, c, longHair)}
       ],
       patrol: ['沿输入框顺时针走，保留原来的步态。', 'Walks clockwise with the original gait.'],
     };
-    function CoatSettings() {
-      const zh = !/^en\b/i.test(document.documentElement.lang || navigator.language);
+    function uiLanguage() {
+      const lang =
+        (typeof document !== 'undefined' && document.documentElement ? document.documentElement.lang : '') ||
+        (typeof navigator !== 'undefined' ? navigator.language : '');
+      return /^en\b/i.test(lang) ? 'en' : 'zh';
+    }
+    function settingStores() {
+      return { coat, mousePlay, ...options };
+    }
+    function restoreDefaults(stores) {
+      for (const [key, store] of Object.entries(stores))
+        store.write(key === 'mousePlay' ? true : key === 'coat' ? 'orange' : null);
+    }
+    function CatNavIcon({ size = 16 }) {
+      return h(
+        'svg',
+        {
+          width: size,
+          height: size,
+          viewBox: '0 0 16 16',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.3,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': true,
+        },
+        h('path', {
+          d: 'M3 6.4 3.5 2.8 6 4.7Q8 4.1 10 4.7L12.5 2.8 13 6.4Q13.9 7.8 13.6 9.6Q13 13 8 13Q3 13 2.4 9.6Q2.1 7.8 3 6.4Z',
+        }),
+        h('path', { d: 'M6.2 8.7v.3M9.8 8.7v.3M7.2 10.7Q8 11.3 8.8 10.7' }),
+      );
+    }
+    // The plugin's own Settings page: preferences, the move gallery and a
+    // guarded reset. Every control writes the shared stores, so the cat in
+    // the composer follows each change immediately.
+    function CatSettings() {
+      const zh = uiLanguage() === 'zh';
       const tr = (cn, en) => (zh ? cn : en);
-      const stores = { coat, mousePlay, ...options };
+      const stores = settingStores();
       const [, refresh] = React.useReducer((n) => n + 1, 0);
+      const [armed, setArmed] = React.useState(false);
+      const [notice, setNotice] = React.useState('');
       useEffect(() => {
         const cleanup = Object.values(stores).map((store) => store.subscribe(() => refresh()));
         refresh();
         return () => cleanup.forEach((off) => off());
       }, []);
-      const [expanded, setExpanded] = React.useState(false);
-      const id = currentSkin(),
-        prefs = readOptions(),
-        person = characters[prefs.personality];
+      // The host points <html lang> at the active locale when it changes; the
+      // page copy follows without needing the optional locale service.
+      useEffect(() => {
+        if (typeof MutationObserver !== 'function') return undefined;
+        const observer = new MutationObserver(() => refresh());
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+        return () => observer.disconnect();
+      }, []);
+      useEffect(() => {
+        if (!armed) return undefined;
+        const timer = setTimeout(() => setArmed(false), 4000);
+        return () => clearTimeout(timer);
+      }, [armed]);
+      const id = currentSkin();
+      const prefs = readOptions();
+      const person = characters[prefs.personality];
       const coatName = (key) => (zh ? SKINS[key].zh : SKINS[key].en);
       const group = (key, title, names) =>
         h(
@@ -2548,8 +3005,8 @@ ${curledTail(id, c, longHair)}
             h(
               'button',
               {
-                key: value,
                 type: 'button',
+                key: value,
                 'aria-pressed': prefs[key] === value,
                 onClick: () => options[key].write(value),
               },
@@ -2558,8 +3015,8 @@ ${curledTail(id, c, longHair)}
           ),
         );
       const toggle = (key, title, description) => {
-        const store = stores[key],
-          bool = key === 'mousePlay';
+        const store = stores[key];
+        const bool = key === 'mousePlay';
         return h(
           'label',
           { className: 'dsh-cat-play', key },
@@ -2567,7 +3024,6 @@ ${curledTail(id, c, longHair)}
           h('input', {
             type: 'checkbox',
             role: 'switch',
-            'aria-label': title,
             checked: bool ? store.read() : prefs[key] === 'on',
             onChange: (e) =>
               store.write(bool ? e.currentTarget.checked : e.currentTarget.checked ? 'on' : 'off'),
@@ -2585,140 +3041,198 @@ ${curledTail(id, c, longHair)}
             ...Object.entries(names).map(([value, pair]) => h('option', { key: value, value }, tr(...pair))),
           ),
         );
+      const section = (title, ...children) =>
+        h(
+          'section',
+          { className: 'dsh-cat-group' },
+          h('h3', null, title),
+          h('div', { className: 'dsh-cat-card' }, ...children),
+        );
       const paceTitle = tr('活动节奏', 'Activity');
       const personalityTitle = tr('猫猫性格', 'Personality');
-      const title = tr('猫猫皮肤', 'Cat coat');
+      const coatTitle = tr('猫猫皮肤', 'Cat coat');
+      const restore = () => {
+        if (!armed) {
+          setArmed(true);
+          setNotice('');
+          return;
+        }
+        restoreDefaults(stores);
+        setArmed(false);
+        setNotice(tr('已恢复默认设置。', 'Default settings restored.'));
+      };
       return h(
         'div',
-        { className: 'dsh-cat-panel' },
-        h('style', null, PICKER_CSS),
+        { className: 'dsh-cat-page' },
+        h('style', null, CSS + PICKER_CSS),
+        h('h2', null, tr('猫猫设置', 'Cat settings')),
         h(
-          'details',
-          {
-            onToggle: (e) => {
-              if (e.target === e.currentTarget) setExpanded(e.currentTarget.open);
-            },
-          },
+          'div',
+          { className: 'dsh-cat-head' },
+          h(CoatPreview, { id }),
           h(
-            'summary',
+            'p',
             null,
-            h(CoatPreview, { id }),
-            h('strong', null, tr('猫猫设置', 'Cat settings')),
-            h(
-              'span',
-              { className: 'cat-meta' },
-              [coatName(id), tr(person.zh, person.en), tr(...paceNames[prefs.pace])].join(' · '),
-            ),
+            [coatName(id), tr(person.zh, person.en), tr(...paceNames[prefs.pace])].join(' · '),
           ),
-          expanded &&
+        ),
+        section(
+          paceTitle,
+          h(
+            'div',
+            { className: 'dsh-cat-block' },
+            group('pace', paceTitle, paceNames),
+            h('small', null, tr(...paceTips[prefs.pace])),
+          ),
+        ),
+        section(
+          personalityTitle,
+          h(
+            'div',
+            { className: 'dsh-cat-block' },
+            group(
+              'personality',
+              personalityTitle,
+              Object.fromEntries(Object.entries(characters).map(([key, c]) => [key, [c.zh, c.en]])),
+            ),
+            h('small', null, tr(person.tip, person.note)),
+          ),
+        ),
+        section(
+          coatTitle,
+          h(
+            'div',
+            { className: 'dsh-cat-block dsh-coats' },
             h(
               'div',
-              { className: 'cat-content' },
-              h(
-                'section',
-                null,
-                h('strong', null, paceTitle),
-                group('pace', paceTitle, paceNames),
-                h('small', null, tr(...paceTips[prefs.pace])),
-              ),
-              h(
-                'section',
-                null,
-                h('strong', null, personalityTitle),
-                group(
-                  'personality',
-                  personalityTitle,
-                  Object.fromEntries(Object.entries(characters).map(([key, c]) => [key, [c.zh, c.en]])),
+              { className: 'coat-grid', role: 'group', 'aria-label': coatTitle },
+              ...Object.keys(SKINS).map((key) =>
+                h(
+                  'button',
+                  { type: 'button', key, 'aria-pressed': id === key, onClick: () => selectSkin(key) },
+                  h(CoatPreview, { id: key }),
+                  coatName(key),
                 ),
-                h('small', null, tr(person.tip, person.note)),
               ),
+            ),
+          ),
+        ),
+        section(
+          tr('互动与动画', 'Play & animation'),
+          select('events', tr('随机事件', 'Random events'), {
+            off: ['关闭', 'Off'],
+            low: ['偶尔', 'Rare'],
+            normal: ['适中', 'Regular'],
+            often: ['频繁', 'Frequent'],
+          }),
+          toggle(
+            'mousePlay',
+            tr('鼠标逗猫', 'Mouse play'),
+            tr('靠近追指针，远处晃动召唤羽毛。', 'Chase the pointer or summon a feather.'),
+          ),
+          toggle(
+            'petting',
+            tr('摸摸猫猫', 'Petting'),
+            tr('移入时摸头，轻点时跳跃。', 'Hover to pet, click to hop.'),
+          ),
+          toggle(
+            'work',
+            tr('DSH 工作动画', 'DSH animations'),
+            tr('关闭后保留打字、待处理事项和结果提示。', 'Typing, requests and outcomes stay visible.'),
+          ),
+          toggle(
+            'night',
+            tr('夜间安静', 'Quiet nights'),
+            tr('21:00 至次日 06:00 自动切换为原地陪伴。', 'Stay in place from 21:00 to 06:00.'),
+          ),
+          h(
+            'div',
+            { className: 'dsh-cat-block cat-pair' },
+            select('size', tr('猫猫大小', 'Size'), {
+              small: ['小', 'Small'],
+              normal: ['标准', 'Normal'],
+              large: ['大', 'Large'],
+            }),
+            select('speed', tr('散步速度', 'Walk speed'), {
+              slow: ['悠闲', 'Slow'],
+              normal: ['标准', 'Normal'],
+              fast: ['轻快', 'Fast'],
+            }),
+          ),
+        ),
+        section(
+          tr('动作图鉴', 'Move gallery'),
+          h(
+            'div',
+            { className: 'dsh-cat-block' },
+            h(
+              'small',
+              null,
+              tr(
+                '猫猫的全部动作预览，使用默认性格和当前皮肤（「叼羽毛」用高冷型，避免追指针抢先）。系统开启「减少动态效果」时显示静帧。',
+                'Every move the cat can make, previewed with the default personality and your current coat (the feather card uses the aloof type so pointer play does not take over). Reduced motion shows a still frame.',
+              ),
+            ),
+            ...GALLERY.map((gallery) =>
               h(
-                'section',
-                { className: 'dsh-coats' },
-                h('strong', null, title),
+                'div',
+                { key: gallery.zh },
+                h('h4', null, tr(gallery.zh, gallery.en)),
                 h(
                   'div',
-                  { className: 'coat-grid', role: 'group', 'aria-label': title },
-                  ...Object.keys(SKINS).map((key) =>
+                  { className: 'dsh-cat-gallery' },
+                  ...gallery.items.map((entry) =>
                     h(
-                      'button',
-                      { type: 'button', key, 'aria-pressed': id === key, onClick: () => selectSkin(key) },
-                      h(CoatPreview, { id: key }),
-                      coatName(key),
+                      'figure',
+                      { className: 'dsh-cat-move', key: entry.kind },
+                      h(Stage, { entry }),
+                      h(
+                        'figcaption',
+                        null,
+                        h('b', null, tr(entry.zh, entry.en)),
+                        h('small', null, tr(entry.zhNote, entry.enNote)),
+                      ),
                     ),
                   ),
                 ),
               ),
-              h(
-                'section',
-                null,
-                select('events', tr('随机事件', 'Random events'), {
-                  off: ['关闭', 'Off'],
-                  low: ['偶尔', 'Rare'],
-                  normal: ['适中', 'Regular'],
-                  often: ['频繁', 'Frequent'],
-                }),
-                toggle(
-                  'mousePlay',
-                  tr('鼠标逗猫', 'Mouse play'),
-                  tr('靠近追指针，远处晃动召唤羽毛。', 'Chase the pointer or summon a feather.'),
-                ),
-                toggle(
-                  'petting',
-                  tr('摸摸猫猫', 'Petting'),
-                  tr('移入时摸头，轻点时跳跃。', 'Hover to pet, click to hop.'),
-                ),
-                toggle(
-                  'work',
-                  tr('DSH 工作动画', 'DSH animations'),
-                  tr('关闭后保留打字、待处理事项和结果提示。', 'Typing, requests and outcomes stay visible.'),
-                ),
-                toggle(
-                  'night',
-                  tr('夜间安静', 'Quiet nights'),
-                  tr('21:00 至次日 06:00 自动切换为原地陪伴。', 'Stay in place from 21:00 to 06:00.'),
-                ),
-              ),
-              h(
-                'section',
-                { className: 'cat-pair' },
-                select('size', tr('猫猫大小', 'Size'), {
-                  small: ['小', 'Small'],
-                  normal: ['标准', 'Normal'],
-                  large: ['大', 'Large'],
-                }),
-                select('speed', tr('散步速度', 'Walk speed'), {
-                  slow: ['悠闲', 'Slow'],
-                  normal: ['标准', 'Normal'],
-                  fast: ['轻快', 'Fast'],
-                }),
-              ),
-              h(
-                'div',
-                { className: 'cat-bottom' },
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    onClick: () => {
-                      for (const [key, store] of Object.entries(stores))
-                        store.write(key === 'mousePlay' ? true : key === 'coat' ? 'orange' : null);
-                    },
-                  },
-                  tr('恢复默认设置', 'Restore defaults'),
-                ),
-              ),
-              Object.values(stores).some((store) => !store.saved()) &&
-                h(
-                  'p',
-                  { role: 'status' },
-                  tr(
-                    '本地存储不可用，部分设置仅在当前窗口生效。',
-                    'Some choices apply only to this window because storage is unavailable.',
-                  ),
-                ),
             ),
+          ),
         ),
+        section(
+          tr('恢复默认设置', 'Restore defaults'),
+          h(
+            'div',
+            { className: 'dsh-cat-block' },
+            h(
+              'small',
+              null,
+              tr(
+                '把皮肤、性格、节奏和所有开关恢复为默认值。',
+                'Resets the coat, personality, pace and every switch to its default.',
+              ),
+            ),
+            h(
+              'div',
+              { className: 'cat-bottom' },
+              h(
+                'button',
+                { type: 'button', onClick: restore },
+                armed ? tr('再点一次确认恢复', 'Click again to confirm') : tr('恢复默认设置', 'Restore defaults'),
+              ),
+            ),
+            notice && h('p', { role: 'status' }, notice),
+          ),
+        ),
+        Object.values(stores).some((store) => !store.saved()) &&
+          h(
+            'p',
+            { role: 'status' },
+            tr(
+              '本地存储不可用，部分设置仅在当前窗口生效。',
+              'Some choices apply only to this window because storage is unavailable.',
+            ),
+          ),
       );
     }
 
@@ -2786,14 +3300,26 @@ ${curledTail(id, c, longHair)}
     return {
       inject: ['slots'],
       apply(ctx) {
-        ctx.slots.inject('settings.general.group.display.item', () =>
+        // The plugin owns a Settings page, like other feature plugins, instead
+        // of adding a row to General Settings.
+        ctx.slots.inject('settings.section', () =>
           ctx.slots.register(
             {
-              name: 'settings.general.group.display.item',
-              id: 'composer-cat-skin',
-              order: 60,
+              name: 'settings.section',
+              id: 'composer-cat',
+              order: 40,
+              label: () => (uiLanguage() === 'zh' ? '猫猫' : 'Cat'),
             },
-            CoatSettings,
+            CatSettings,
+          ),
+        );
+        ctx.slots.inject('settings.section.icon', () =>
+          ctx.slots.register(
+            {
+              name: 'settings.section.icon',
+              id: 'composer-cat',
+            },
+            CatNavIcon,
           ),
         );
         ctx.slots.inject('conversation.input.overlay', () =>
