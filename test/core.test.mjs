@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 
 // Exercise the packaged single-file factory without exposing a debug API in DSH.
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
-function load(seed = 42, browser = {}) {
+function load(seed = 42, browser = {}, globals = {}, transform = (code) => code) {
   const math = Object.create(Math);
   math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
   const mod = {};
@@ -21,11 +21,11 @@ function load(seed = 42, browser = {}) {
     },
   };
   runInNewContext(
-    source.replace(
+    transform(source).replace(
       /return \{\s+inject: \['slots'\]/,
-      "return { buildTrack, pointOnTrack, createBehavior, canStart, tiers, scenes, CSS, chatActivity, interactionKind, turnReaction, SKINS, SKIN_KEY, catArt, validSkin, currentSkin, selectSkin, subscribeSkin, mousePlay, characters, chooseScene, options, readOptions, settingStores, restoreDefaults, GALLERY, drivers, stageBehavior, stageStep, STAGE, inject: ['slots']",
+      "return { buildTrack, pointOnTrack, createBehavior, canStart, tiers, scenes, CSS, chatActivity, interactionKind, turnReaction, SKINS, SKIN_KEY, catArt, validSkin, currentSkin, selectSkin, subscribeSkin, mousePlay, characters, chooseScene, options, readOptions, settingStores, restoreDefaults, GALLERY, drivers, stageBehavior, stageStep, STAGE, mount, inject: ['slots']",
     ),
-    { window, Math: math },
+    { window, Math: math, ...globals },
   );
   return mod;
 }
@@ -541,6 +541,114 @@ test('a deliberate wave starts a chase and the player can dodge the leap', () =>
     assert.equal(advance(b, 0.2).feather.caught, !dodge);
     assert.equal(advance(b, 1.8).feather, null);
   }
+});
+test('the feather stays glued to its own position on every frame while the cat runs', () => {
+  // The toy lives inside the actor, which moves every frame. Its local
+  // coordinates must therefore be recomputed every frame as well; repainting
+  // them only with the 30fps body draw made the feather (and the lure marks)
+  // lag behind the pointer and snap back on the next paint.
+  const listeners = new Map();
+  const data = new Map();
+  const browser = {
+    __paints: [],
+    __bodyDraws: [],
+    localStorage: {
+      getItem: (key) => (data.has(key) ? data.get(key) : null),
+      setItem: (key, value) => data.set(key, String(value)),
+    },
+    addEventListener(name, fn) {
+      if (!listeners.has(name)) listeners.set(name, []);
+      listeners.get(name).push(fn);
+    },
+    removeEventListener() {},
+  };
+  let raf = null;
+  let rafId = 0;
+  const globals = {
+    document: {
+      hidden: false,
+      documentElement: { addEventListener() {}, removeEventListener() {} },
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame(fn) {
+      raf = fn;
+      return ++rafId;
+    },
+    cancelAnimationFrame() {
+      raf = null;
+    },
+    getComputedStyle: () => ({ borderTopLeftRadius: '24px' }),
+  };
+  const el = () => ({
+    style: {},
+    dataset: {},
+    addEventListener() {},
+    removeEventListener() {},
+    toggleAttribute() {},
+    removeAttribute() {},
+    querySelectorAll: () => [],
+  });
+  const actor = el();
+  const art = el();
+  const toy = el();
+  const card = {
+    clientWidth: 700,
+    clientHeight: 118,
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const root = {
+    ...el(),
+    closest: (selector) => (selector === '[data-composer-card]' ? card : null),
+    querySelector: (selector) =>
+      selector === '[data-actor]' ? actor : selector === '[data-art]' ? art : selector === '[data-toy]' ? toy : null,
+  };
+  // Keep the real timing code but stub the SVG and prop painters; this test is
+  // about when the prop pose reaches the toy, not about SVG rendering.
+  const patched = source
+    .replaceAll('let draw = kitten(art);', 'let draw = (p) => window.__bodyDraws.push(p.t);')
+    .replaceAll('draw = kitten(art, id);', 'draw = () => {};')
+    .replace(
+      'function paintProp(node, p) {',
+      'function paintProp(node, p) { window.__paints.push({ t: p.t, kind: p.kind, point: p.point.x, feather: p.feather }); return;',
+    );
+  const mod = load(7, browser, globals, () => patched);
+  const dispose = mod.mount(root, { current: { ready: false } });
+  assert.equal(typeof raf, 'function', 'mount should start its animation loop');
+  let staleFrames = 0;
+  let checked = 0;
+  let paintedWithoutBodyDraw = 0;
+  let now = 0;
+  for (let i = 0; i < 150; i++) {
+    const time = i / 60;
+    const x = time < 0.4 ? 500 + 45 * Math.sin(2 * Math.PI * 6 * time) : 500;
+    for (const fn of listeners.get('pointermove') || [])
+      fn({ type: 'pointermove', pointerType: 'mouse', buttons: 0, isPrimary: true, clientX: x, clientY: -70 });
+    now += 1000 / 60;
+    const frame = raf;
+    raf = null;
+    const bodyDraws = browser.__bodyDraws.length;
+    frame(now);
+    const moved = /translate3d\((-?[\d.]+)px/.exec(actor.style.transform);
+    assert(moved);
+    const pivot = Number(moved[1]) + 19;
+    const paint = browser.__paints.at(-1);
+    if (paint?.feather) {
+      checked++;
+      if (Math.abs(paint.point - pivot) > 0.02) staleFrames++;
+      if (browser.__bodyDraws.length === bodyDraws) paintedWithoutBodyDraw++;
+    }
+  }
+  dispose();
+  assert(checked >= 30, 'the feather should be on screen while the cat runs, checked ' + checked);
+  assert(paintedWithoutBodyDraw >= 10, 'props should paint on frames without a body draw: ' + paintedWithoutBodyDraw);
+  assert.equal(staleFrames, 0, 'the prop pivot must match the actor pivot on every frame');
 });
 test('the chase yields to typing, host requests and a shrunken card', () => {
   for (const event of ['typing', 'approval', 'resize']) {

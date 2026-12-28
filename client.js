@@ -2342,10 +2342,14 @@ ${curledTail(id, c, longHair)}
         )
           return;
         actor.style.transform = `translate3d(${(point.x - 19).toFixed(2)}px,${(point.y - 15).toFixed(2)}px,0) rotate(${point.angle.toFixed(4)}rad) translateY(${-height}px)`;
+        // The toy lives inside the moving actor, so its local coordinates are
+        // relative to the cat's pivot. Re-anchor it every frame; repainting it
+        // only with the 30fps body drawing made the feather (and the lure
+        // marks) lag by one frame and snap back while the cat ran.
+        paintProp(toy, pose);
         if (old !== kind || t - lastDraw >= 0.032 || dt === 0) {
           draw(pose);
           art.style.transform = poseTransform(pose);
-          paintProp(toy, pose);
           lastDraw = t;
         }
         if (kind === 'prints' || old === 'prints') {
@@ -2730,12 +2734,14 @@ ${curledTail(id, c, longHair)}
         const { kind, point, height, t, e, distance } = pose;
         actor.style.visibility = 'visible';
         actor.style.transform = `translate3d(${(point.x - 19).toFixed(2)}px,${(point.y - 15).toFixed(2)}px,0) rotate(${point.angle.toFixed(4)}rad) translateY(${-height}px)`;
+        // Reduced-motion stills must not leave the gait animation running.
+        const shown = { ...pose, scale: 1, moving: still ? false : pose.moving };
+        // Keep the prop anchored to its own world position on every frame,
+        // not only when the body is redrawn.
+        paintProp(toy, shown);
         if (before !== kind || t - lastDraw >= 0.032 || dt === 0) {
-          // Reduced-motion stills must not leave the gait animation running.
-          const shown = { ...pose, scale: 1, moving: still ? false : pose.moving };
           draw(shown);
           art.style.transform = poseTransform(shown);
-          paintProp(toy, shown);
           lastDraw = t;
         }
         if (kind === 'prints' || before === 'prints') {
