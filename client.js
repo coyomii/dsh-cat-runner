@@ -2197,6 +2197,14 @@ ${curledTail(id, c, longHair)}
     }
 
     const CSS = `
+/* The cat crosses the card border by TRACK_GAP plus half its width. While the
+   composer fills the column that peeks past the host's side clearance, which
+   is scrollable overflow for the enclosing conversation scrollport: with only
+   overflow-y:auto set, the computed overflow-x becomes auto too, its 5px
+   horizontal scrollbar steals height, and the sticky composer jumps every lap.
+   Clip that axis only while this style is mounted. Chat's own transcript
+   scroller already uses the same guard for transient overlays. */
+[data-conversation-scroll]:has(.dsh-cat-runner) { overflow-x: clip; }
 .dsh-cat-runner,.dsh-cat-runner *{pointer-events:none!important;user-select:none}
 .dsh-cat-runner{position:absolute;left:0;top:0;width:0;height:0;overflow:visible;z-index:1}
 .dsh-cat-runner [data-actor]{position:absolute;left:0;top:0;width:38px;height:30px;will-change:transform}

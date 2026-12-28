@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-cat-runner",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "private": true,
   "type": "module",
   "description": "A DSH composer cat with twelve coats, playful scenes and session reactions.",

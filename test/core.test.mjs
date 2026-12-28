@@ -173,6 +173,11 @@ test('original running pace and leg timing stop when petted', () => {
   assert.equal(stopped.distance, moving.distance);
 });
 
+test('the mounted cat keeps its overhang from adding horizontal scroll to the conversation', () => {
+  const { CSS } = load();
+  assert.match(CSS, /\[data-conversation-scroll\]:has\(\.dsh-cat-runner\)\s*\{\s*overflow-x:\s*clip;/);
+});
+
 test('only start poses in suitable places', () => {
   assert(canStart('wash', track, 40));
   assert(!canStart('nap', track, track.total / 2 + 30));
