@@ -817,6 +817,7 @@ ${curledTail(id, c, longHair)}
       let playful = mousePlay.read();
       let lure = null,
         caught = null;
+      let manual = false;
       let nextHunt = 0;
       let waitingPointer = null;
       let rescueAt = 0,
@@ -844,6 +845,22 @@ ${curledTail(id, c, longHair)}
       function place(fraction) {
         phase = ((fraction % 1) + 1) % 1;
       }
+      // Manual demo mode: a button can make the live cat perform one move on
+      // demand. Normal decisions pause, but a cursor or feather chase still
+      // resolves. The mount's controller ends the show.
+      function beginDemo() {
+        manual = true;
+        waitingPointer = null;
+        wave(null, time);
+        lure = null;
+        caught = null;
+        nextHunt = 0;
+        pet = false;
+        hop = -1;
+      }
+      function endDemo() {
+        manual = false;
+      }
       function tease(pointer, track) {
         waitingPointer = null;
         const elapsed = time - since;
@@ -862,13 +879,14 @@ ${curledTail(id, c, longHair)}
           }
         }
         if (
-          !playful ||
-          pet ||
-          host.running ||
-          host.sending ||
-          host.request ||
-          time - lastInput < 4 ||
-          ['send', 'end', 'error', 'stop', 'belly', 'rescue', 'ufo'].includes(kind)
+          !manual &&
+          (!playful ||
+            pet ||
+            host.running ||
+            host.sending ||
+            host.request ||
+            time - lastInput < 4 ||
+            ['send', 'end', 'error', 'stop', 'belly', 'rescue', 'ufo'].includes(kind))
         ) {
           wave(null, time);
           return;
@@ -1019,35 +1037,37 @@ ${curledTail(id, c, longHair)}
           hour = new Date().getHours();
           checkClock = time + 20;
         }
-        if (signal && time > signalUntil) signal = null;
-        if (host.ready && host.request) {
-          pet = false;
-          hop = -1;
-          return set(host.request);
-        }
-        if (signal) {
-          const cue = signal;
-          signal = null;
-          signalUntil = 0;
-          if (cue !== 'send' || settings.work === 'on') {
+        if (!manual) {
+          if (signal && time > signalUntil) signal = null;
+          if (host.ready && host.request) {
             pet = false;
             hop = -1;
-            return set(cue);
+            return set(host.request);
           }
+          if (signal) {
+            const cue = signal;
+            signal = null;
+            signalUntil = 0;
+            if (cue !== 'send' || settings.work === 'on') {
+              pet = false;
+              hop = -1;
+              return set(cue);
+            }
+          }
+          if (
+            ['error', 'end', 'stop'].includes(kind) &&
+            !done &&
+            (!host.running || (kind === 'error' && host.failed))
+          )
+            return;
+          if (kind === 'send' && !done && !host.mode && settings.work === 'on') return;
+          if (kind === 'belly' && !done) return;
+          if (pet) return set('pet');
+          if (time - lastInput < 4) return set('typing');
+          if ((host.sending || host.running) && settings.work === 'off') return set('rest');
+          if (host.sending) return set('wait');
+          if (host.running) return set(host.mode || (time - waitingSince > 50 ? 'doze' : 'wait'));
         }
-        if (
-          ['error', 'end', 'stop'].includes(kind) &&
-          !done &&
-          (!host.running || (kind === 'error' && host.failed))
-        )
-          return;
-        if (kind === 'send' && !done && !host.mode && settings.work === 'on') return;
-        if (kind === 'belly' && !done) return;
-        if (pet) return set('pet');
-        if (time - lastInput < 4) return set('typing');
-        if ((host.sending || host.running) && settings.work === 'off') return set('rest');
-        if (host.sending) return set('wait');
-        if (host.running) return set(host.mode || (time - waitingSince > 50 ? 'doze' : 'wait'));
         if (lure?.cursor) {
           if (track !== lure.track) return set('run');
           if (kind === 'hunt') {
@@ -1076,6 +1096,7 @@ ${curledTail(id, c, longHair)}
           // The jump is committed. Moving the feather before the apex changes the ending.
           if (caught === null && time - since >= 0.8) caught = Math.abs(distance - lure.target) <= 19;
         }
+        if (manual) return;
         if (kind === 'idle') {
           if (time - lastActivity < 180) return set('wake');
           return;
@@ -1316,8 +1337,21 @@ ${curledTail(id, c, longHair)}
           opacity: is('rescue') ? ease((scenes.rescue - e) / 0.25) : scenes[kind] ? amount(kind, 0.22) : 1,
         };
       }
-      // `force` lets the settings gallery replay one move on its own instance.
-      return { tick, touch, sync, activity, tease, setMousePlay, configure, force: set, place };
+      // `force`, `place` and the demo hooks let the settings gallery and its
+      // Trigger now buttons replay a move on a dedicated or live instance.
+      return {
+        tick,
+        touch,
+        sync,
+        activity,
+        tease,
+        setMousePlay,
+        configure,
+        force: set,
+        place,
+        beginDemo,
+        endDemo,
+      };
     }
 
     const { sin, cos, PI } = Math;
@@ -2257,6 +2291,39 @@ ${curledTail(id, c, longHair)}
   to { transform: rotate(7deg); }
 }
 `;
+    // The live trigger channel. A settings button offers one move to the
+    // mounted composer cat; the cat accepts only when it can actually show it.
+    const liveCats = new Set();
+    // These moves normally mirror a real DSH turn. They are demoed only while
+    // the session is idle, and yield immediately if the real state changes.
+    const NEEDS_IDLE = new Set(['wait', 'doze', 'think', 'write', 'tool', 'approval', 'question', 'review']);
+    // Moves without their own timed scene play for a short demo window.
+    const DEMO_HOLD = {
+      pet: 2.6,
+      idle: 4.2,
+      typing: 3.2,
+      wait: 4,
+      doze: 5,
+      think: 4,
+      write: 4.5,
+      tool: 5,
+      approval: 4,
+      question: 4,
+      review: 4,
+    };
+    function triggerMove(entry) {
+      let result = 'no-cat';
+      for (const cat of [...liveCats]) {
+        const answer = cat.offer(entry);
+        if (answer === 'ok') result = 'ok';
+        else if (result !== 'ok' && answer !== 'no-cat') result = answer;
+      }
+      return result;
+    }
+    function demoRunning() {
+      for (const cat of liveCats) if (cat.busy()) return true;
+      return false;
+    }
     function mount(root, host) {
       const card = root.closest('[data-composer-card]');
       if (!card) return;
@@ -2274,7 +2341,8 @@ ${curledTail(id, c, longHair)}
         frame = 0,
         previous = 0,
         lastDraw = -Infinity,
-        visible = true;
+        visible = true,
+        demo = null;
       let width, height, radius;
       function measure() {
         const w = card.clientWidth,
@@ -2290,12 +2358,13 @@ ${curledTail(id, c, longHair)}
       }
       function clearPointer() {
         pointer = null;
-        behavior.tease(null);
         near = false;
+        if (demo) return;
+        behavior.tease(null);
         behavior.touch(false);
       }
       function locate(click = false) {
-        if (!pointer || !pose || !track) return;
+        if (demo || !pointer || !pose || !track) return;
         if ((pose.feather || (pose.cursor && (pose.kind === 'spring' || pose.e >= 0.28))) && !click) {
           near = false;
           behavior.touch(false);
@@ -2312,7 +2381,7 @@ ${curledTail(id, c, longHair)}
         behavior.touch(near, click && gap <= 6);
       }
       function readPointer(event) {
-        if (!active() || !pose || event.isPrimary === false) return;
+        if (demo || !active() || !pose || event.isPrimary === false) return;
         if (event.type === 'pointerdown' && event.button !== 0) return;
         behavior.activity();
         const bounds = card.getBoundingClientRect();
@@ -2328,10 +2397,74 @@ ${curledTail(id, c, longHair)}
       function active() {
         return track && visible && !motion?.matches && !document.hidden;
       }
+      function stopDemo() {
+        if (!demo) return;
+        demo = null;
+        behavior.endDemo();
+        pointer = null;
+        near = false;
+      }
+      function startDemo(entry) {
+        const top = track.segments[0];
+        behavior.beginDemo();
+        behavior.place(top.length / 2 / track.total);
+        pointer = null;
+        near = false;
+        demo = {
+          entry,
+          drive: entry.drive,
+          elapsed: 0,
+          time: 0,
+          hold: entry.kind === 'idle' ? DEMO_HOLD.idle : (scenes[entry.kind] ?? DEMO_HOLD[entry.kind] ?? 3),
+        };
+        if (entry.drive === 'rescue') behavior.force('ufo');
+        else if (entry.drive !== 'cursor' && entry.drive !== 'feather') {
+          behavior.force(entry.kind);
+          if (entry.kind === 'typing') behavior.activity(true);
+        }
+        // Cursor and feather demos let their chase driver feed the real wave or
+        // pointer; the ordinary hunt/spring rules then resolve the move.
+        return 'ok';
+      }
+      function offerDemo(entry) {
+        if (!track || !pose || !active()) return 'inactive';
+        if (demo) return 'busy';
+        const state = host.current || {};
+        if (!state.ready) return 'inactive';
+        if (state.request) return 'busy';
+        if (NEEDS_IDLE.has(entry.kind) && (state.running || state.sending)) return 'busy';
+        const top = track.segments[0];
+        if (entry.drive === 'feather' && (top.angle !== 0 || top.length <= 74)) return 'narrow';
+        return startDemo(entry);
+      }
+      const liveCat = { offer: offerDemo, busy: () => !!demo };
       function render(dt, still = false) {
         behavior.sync(host.current);
+        if (demo) {
+          const state = host.current || {};
+          const idleOkay =
+            !NEEDS_IDLE.has(demo.entry.kind) || (state.ready && !state.running && !state.sending);
+          if (!state.ready || state.request || !idleOkay) stopDemo();
+        }
         const old = pose?.kind;
         pose = behavior.tick(dt, track);
+        if (demo) {
+          demo.elapsed += dt;
+          demo.time += dt;
+          const drive = demo.drive;
+          if (drive === 'cursor' || drive === 'feather' || drive === 'rescue') {
+            drivers[drive].run(demo.entry, behavior, track, pose, demo.time);
+          }
+          let finished;
+          if (drive === 'cursor' || drive === 'feather') {
+            finished = pose.kind === 'spring' && pose.e >= scenes.spring;
+          } else if (drive === 'rescue') {
+            finished = pose.kind === 'rescue' && pose.e >= scenes.rescue;
+          } else {
+            finished = demo.elapsed >= demo.hold;
+          }
+          if (finished || demo.elapsed > 14) stopDemo();
+        }
         const { point, height, kind, t, e, distance } = pose;
         if (!still) locate();
         if (
@@ -2452,8 +2585,11 @@ ${curledTail(id, c, longHair)}
             })
           : null;
       observer?.observe(card);
+      liveCats.add(liveCat);
       measure();
       return () => {
+        if (demo) stopDemo();
+        liveCats.delete(liveCat);
         cancelAnimationFrame(frame);
         resize.disconnect();
         observer?.disconnect();
@@ -2595,6 +2731,12 @@ ${curledTail(id, c, longHair)}
       const top = track.segments[0];
       if (top.kind === 'line' && top.angle === 0) b.place(top.length / 2 / track.total);
     }
+    // Middle of the top edge in card coordinates. The stage and the live
+    // composer share the same geometry; only the track size differs.
+    function topCenter(track) {
+      const top = track.segments[0];
+      return top.x1 + top.length / 2;
+    }
     const drivers = {
       scene: {
         run(entry, b, track, pose) {
@@ -2624,7 +2766,7 @@ ${curledTail(id, c, longHair)}
       cursor: {
         run(entry, b, track) {
           b.activity();
-          b.tease({ x: STAGE.width / 2, y: -50 }, track);
+          b.tease({ x: topCenter(track), y: -50 }, track);
         },
       },
       feather: {
@@ -2632,7 +2774,7 @@ ${curledTail(id, c, longHair)}
           b.activity();
           // Hold still once the leap is committed so the preview lands it.
           if (pose.kind === 'spring') return;
-          b.tease({ x: STAGE.width / 2 + 28 * Math.sin(time * 12), y: -92 }, track);
+          b.tease({ x: topCenter(track) + 28 * Math.sin(time * 12), y: -92 }, track);
         },
       },
       rescue: {
@@ -2875,6 +3017,9 @@ ${curledTail(id, c, longHair)}
 .dsh-cat-move figcaption{text-align:center;padding:0 8px}
 .dsh-cat-move b{display:block;font-size:13px;font-weight:500;line-height:20px}
 .dsh-cat-move small{display:block;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,inherit)}
+.dsh-cat-move .cat-trigger{margin:0;padding:4px 12px;font-size:12px;line-height:18px;border:1px solid var(--dsw-alias-border-l2,#8884);border-radius:var(--dsw-radius-md,9px);background:transparent;color:inherit;cursor:pointer}
+.dsh-cat-move .cat-trigger:hover{background:#ed942516}
+.dsh-cat-move .cat-trigger-note{display:block;max-width:100%;box-sizing:border-box;padding:2px 6px 0;text-align:center;white-space:normal}
 .dsh-cat-stage{position:relative;width:236px;max-width:100%;height:176px;overflow:hidden;pointer-events:none}
 .dsh-cat-stage .dsh-cat-runner{left:55px;top:96px}
 .dsh-cat-stage-box{position:absolute;left:45px;top:86px;width:140px;height:64px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2,#8884);border-radius:16px;background:var(--dsw-alias-bg-layer-1,transparent)}
@@ -2974,13 +3119,14 @@ ${curledTail(id, c, longHair)}
     // The plugin's own Settings page: preferences, the move gallery and a
     // guarded reset. Every control writes the shared stores, so the cat in
     // the composer follows each change immediately.
-    function CatSettings() {
+    function CatSettings({ close } = {}) {
       const zh = uiLanguage() === 'zh';
       const tr = (cn, en) => (zh ? cn : en);
       const stores = settingStores();
       const [, refresh] = React.useReducer((n) => n + 1, 0);
       const [armed, setArmed] = React.useState(false);
       const [notice, setNotice] = React.useState('');
+      const [liveTip, setLiveTip] = React.useState(null);
       useEffect(() => {
         const cleanup = Object.values(stores).map((store) => store.subscribe(() => refresh()));
         refresh();
@@ -3066,6 +3212,47 @@ ${curledTail(id, c, longHair)}
         restoreDefaults(stores);
         setArmed(false);
         setNotice(tr('已恢复默认设置。', 'Default settings restored.'));
+      };
+      const runMove = (entry, event) => {
+        // The same page is also embedded in the plugin detail view, where
+        // closing only returns to the plugin list and the composer cat stays
+        // hidden. Only the Settings dialog can reveal the live cat.
+        if (!event?.currentTarget?.closest?.('[data-shortcut-modal="settings"]')) {
+          setLiveTip({
+            kind: entry.kind,
+            text: tr(
+              '请从「设置 → 猫猫」打开此页后再使用「立即触发」。',
+              'Open this page from Settings → Cat to use Trigger now.',
+            ),
+          });
+          return;
+        }
+        setLiveTip(null);
+        const result = triggerMove(entry);
+        if (result === 'ok') {
+          if (typeof close === 'function') close();
+          return;
+        }
+        setLiveTip({
+          kind: entry.kind,
+          text:
+            result === 'narrow'
+              ? tr('输入框上沿太窄了，「叼羽毛」需要更宽的输入框。', 'The composer is too narrow for the feather move.')
+              : result === 'inactive' || result === 'no-cat'
+                ? tr(
+                    '现在看不到输入框上的猫：可能没有打开的会话，或系统开启了「减少动态效果」。',
+                    'The composer cat is not visible right now: open a session, or turn off reduced motion.',
+                  )
+                : NEEDS_IDLE.has(entry.kind)
+                  ? tr(
+                      '这个动作只在会话空闲时演示；当前会话正在运行或等待处理。',
+                      'This move is only demoed while the session is idle; the session is busy right now.',
+                    )
+                  : tr(
+                      '猫猫现在正忙（会话运行中或等待你处理），等空闲后再试。',
+                      'The cat is busy right now (the session is running or waiting for you). Try again when idle.',
+                    ),
+        });
       };
       return h(
         'div',
@@ -3175,8 +3362,8 @@ ${curledTail(id, c, longHair)}
               'small',
               null,
               tr(
-                '猫猫的全部动作预览，使用默认性格和当前皮肤（「叼羽毛」用高冷型，避免追指针抢先）。系统开启「减少动态效果」时显示静帧。',
-                'Every move the cat can make, previewed with the default personality and your current coat (the feather card uses the aloof type so pointer play does not take over). Reduced motion shows a still frame.',
+                '猫猫的全部动作预览，使用默认性格和当前皮肤（「叼羽毛」用高冷型，避免追指针抢先）。系统开启「减少动态效果」时显示静帧。点「立即触发」会关闭设置，让输入框上的猫立刻做一次这个动作；会话运行中或等待处理时，部分动作要等空闲后再试。',
+                'Every move the cat can make, previewed with the default personality and your current coat (the feather card uses the aloof type so pointer play does not take over). Reduced motion shows a still frame. Trigger now closes Settings and makes the cat on your composer perform that move once; some moves wait until the session is idle.',
               ),
             ),
             ...GALLERY.map((gallery) =>
@@ -3198,6 +3385,18 @@ ${curledTail(id, c, longHair)}
                         h('b', null, tr(entry.zh, entry.en)),
                         h('small', null, tr(entry.zhNote, entry.enNote)),
                       ),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'cat-trigger',
+                          'aria-label': tr('立即触发：' + entry.zh, 'Trigger now: ' + entry.en),
+                          onClick: (event) => runMove(entry, event),
+                        },
+                        tr('立即触发', 'Trigger now'),
+                      ),
+                      liveTip?.kind === entry.kind &&
+                        h('small', { role: 'status', className: 'cat-trigger-note' }, liveTip.text),
                     ),
                   ),
                 ),

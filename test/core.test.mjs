@@ -23,7 +23,7 @@ function load(seed = 42, browser = {}, globals = {}, transform = (code) => code)
   runInNewContext(
     transform(source).replace(
       /return \{\s+inject: \['slots'\]/,
-      "return { buildTrack, pointOnTrack, createBehavior, canStart, tiers, scenes, CSS, chatActivity, interactionKind, turnReaction, SKINS, SKIN_KEY, catArt, validSkin, currentSkin, selectSkin, subscribeSkin, mousePlay, characters, chooseScene, options, readOptions, settingStores, restoreDefaults, GALLERY, drivers, stageBehavior, stageStep, STAGE, mount, inject: ['slots']",
+      "return { buildTrack, pointOnTrack, createBehavior, canStart, tiers, scenes, CSS, chatActivity, interactionKind, turnReaction, SKINS, SKIN_KEY, catArt, validSkin, currentSkin, selectSkin, subscribeSkin, mousePlay, characters, chooseScene, options, readOptions, settingStores, restoreDefaults, GALLERY, drivers, stageBehavior, stageStep, STAGE, mount, triggerMove, demoRunning, CatSettings, inject: ['slots']",
     ),
     { window, Math: math, ...globals },
   );
@@ -542,11 +542,9 @@ test('a deliberate wave starts a chase and the player can dodge the leap', () =>
     assert.equal(advance(b, 1.8).feather, null);
   }
 });
-test('the feather stays glued to its own position on every frame while the cat runs', () => {
-  // The toy lives inside the actor, which moves every frame. Its local
-  // coordinates must therefore be recomputed every frame as well; repainting
-  // them only with the 30fps body draw made the feather (and the lure marks)
-  // lag behind the pointer and snap back on the next paint.
+// Mount the real live-cat loop against a tiny fake DOM. The SVG and prop
+// painters are stubbed; timing, state and triggers are real.
+function liveHarness(initialHost = { ready: false }) {
   const listeners = new Map();
   const data = new Map();
   const browser = {
@@ -559,8 +557,29 @@ test('the feather stays glued to its own position on every frame while the cat r
     addEventListener(name, fn) {
       if (!listeners.has(name)) listeners.set(name, []);
       listeners.get(name).push(fn);
-    },
+      },
     removeEventListener() {},
+  };
+  // CatSettings only needs the hooks at render time; a single render with
+  // the initial state is enough to inspect its buttons and click handlers.
+  const ReactStub = {
+    createElement(type, props, ...children) {
+      return {
+        type,
+        props: props || {},
+        children: children.flat(Infinity).filter((child) => child !== false && child !== null && child !== undefined),
+      };
+    },
+    useState(initial) {
+      return [typeof initial === 'function' ? initial() : initial, () => {}];
+    },
+    useReducer(reducer, initial) {
+      return [initial, () => {}];
+    },
+    useRef(initial) {
+      return { current: initial };
+    },
+    useEffect() {},
   };
   let raf = null;
   let rafId = 0;
@@ -583,6 +602,7 @@ test('the feather stays glued to its own position on every frame while the cat r
       raf = null;
     },
     getComputedStyle: () => ({ borderTopLeftRadius: '24px' }),
+    __React: ReactStub,
   };
   const el = () => ({
     style: {},
@@ -612,43 +632,206 @@ test('the feather stays glued to its own position on every frame while the cat r
   // Keep the real timing code but stub the SVG and prop painters; this test is
   // about when the prop pose reaches the toy, not about SVG rendering.
   const patched = source
+    .replace("const React = require('react');", 'const React = globalThis.__React;')
     .replaceAll('let draw = kitten(art);', 'let draw = (p) => window.__bodyDraws.push(p.t);')
     .replaceAll('draw = kitten(art, id);', 'draw = () => {};')
     .replace(
       'function paintProp(node, p) {',
-      'function paintProp(node, p) { window.__paints.push({ t: p.t, kind: p.kind, point: p.point.x, feather: p.feather }); return;',
+      'function paintProp(node, p) { window.__paints.push({ t: p.t, kind: p.kind, point: p.point.x, feather: p.feather, cursor: p.cursor }); return;',
     );
   const mod = load(7, browser, globals, () => patched);
-  const dispose = mod.mount(root, { current: { ready: false } });
-  assert.equal(typeof raf, 'function', 'mount should start its animation loop');
+  const host = { current: initialHost };
+  const dispose = mod.mount(root, host);
+  let now = 0;
+  function frame() {
+    assert.equal(typeof raf, 'function', 'mount should keep its animation loop running');
+    now += 1000 / 60;
+    const next = raf;
+    raf = null;
+    next(now);
+  }
+  function drive(frames) {
+    for (let i = 0; i < frames; i++) frame();
+  }
+  function pointer(type, x, y, buttons = 0) {
+    for (const fn of listeners.get(type) || [])
+      fn({ type, pointerType: 'mouse', buttons, isPrimary: true, clientX: x, clientY: y });
+  }
+  return { mod, host, paints: browser.__paints, bodyDraws: browser.__bodyDraws, actor, frame, drive, pointer, dispose };
+}
+
+test('the feather stays glued to its own position on every frame while the cat runs', () => {
+  // The toy lives inside the actor, which moves every frame. Its local
+  // coordinates must therefore be recomputed every frame as well; repainting
+  // them only with the 30fps body draw made the feather (and the lure marks)
+  // lag behind the pointer and snap back on the next paint.
+  const cat = liveHarness();
   let staleFrames = 0;
   let checked = 0;
   let paintedWithoutBodyDraw = 0;
-  let now = 0;
   for (let i = 0; i < 150; i++) {
     const time = i / 60;
     const x = time < 0.4 ? 500 + 45 * Math.sin(2 * Math.PI * 6 * time) : 500;
-    for (const fn of listeners.get('pointermove') || [])
-      fn({ type: 'pointermove', pointerType: 'mouse', buttons: 0, isPrimary: true, clientX: x, clientY: -70 });
-    now += 1000 / 60;
-    const frame = raf;
-    raf = null;
-    const bodyDraws = browser.__bodyDraws.length;
-    frame(now);
-    const moved = /translate3d\((-?[\d.]+)px/.exec(actor.style.transform);
+    cat.pointer('pointermove', x, -70);
+    const bodyDraws = cat.bodyDraws.length;
+    cat.frame();
+    const moved = /translate3d\((-?[\d.]+)px/.exec(cat.actor.style.transform);
     assert(moved);
     const pivot = Number(moved[1]) + 19;
-    const paint = browser.__paints.at(-1);
+    const paint = cat.paints.at(-1);
     if (paint?.feather) {
       checked++;
       if (Math.abs(paint.point - pivot) > 0.02) staleFrames++;
-      if (browser.__bodyDraws.length === bodyDraws) paintedWithoutBodyDraw++;
+      if (cat.bodyDraws.length === bodyDraws) paintedWithoutBodyDraw++;
     }
   }
-  dispose();
+  cat.dispose();
   assert(checked >= 30, 'the feather should be on screen while the cat runs, checked ' + checked);
   assert(paintedWithoutBodyDraw >= 10, 'props should paint on frames without a body draw: ' + paintedWithoutBodyDraw);
   assert.equal(staleFrames, 0, 'the prop pivot must match the actor pivot on every frame');
+});
+
+test('a manual demo holds its move and then returns to the real state', () => {
+  const b = createBehavior();
+  b.sync({ ...running });
+  b.beginDemo();
+  b.force('approval');
+  assert.equal(advance(b, 1).kind, 'approval');
+  b.endDemo();
+  assert.equal(advance(b, 0.1).kind, 'wait');
+
+  const pet = createBehavior();
+  pet.beginDemo();
+  pet.force('pet');
+  assert.equal(advance(pet, 1).kind, 'pet');
+  pet.endDemo();
+  assert.notEqual(advance(pet, 0.1).kind, 'pet');
+
+  const idle = createBehavior();
+  idle.beginDemo();
+  idle.force('idle');
+  assert.equal(advance(idle, 2).kind, 'idle');
+  idle.endDemo();
+  assert.equal(advance(idle, 0.1).kind, 'wake');
+});
+
+test('every gallery move can be triggered on the live cat and then finishes', () => {
+  const cat = liveHarness({ ready: true, running: false, failed: false, sending: false, request: null, turn: 1, open: true });
+  const entries = cat.mod.GALLERY.flatMap((group) => group.items);
+  assert.equal(entries.length, 53);
+  const expected = (entry) =>
+    entry.kind === 'cursor' || entry.kind === 'feather'
+      ? ['hunt', 'spring']
+      : entry.kind === 'rescue'
+        ? ['ufo', 'rescue']
+        : [entry.kind];
+  for (const entry of entries) {
+    let result = cat.mod.triggerMove(entry);
+    let waits = 0;
+    while (result !== 'ok' && waits < 40) {
+      cat.drive(30);
+      result = cat.mod.triggerMove(entry);
+      waits++;
+    }
+    assert.equal(result, 'ok', entry.kind + ' was not accepted: ' + result);
+    const first = cat.paints.length;
+    const want = expected(entry);
+    const seen = new Set();
+    let scan = first;
+    let frames = 0;
+    while (frames < 900 && !want.every((kind) => seen.has(kind))) {
+      cat.frame();
+      frames++;
+      for (; scan < cat.paints.length; scan++) seen.add(cat.paints[scan].kind);
+    }
+    for (const kind of want) assert(seen.has(kind), entry.kind + ' never showed ' + kind);
+    let rest = 0;
+    while (cat.mod.demoRunning() && rest < 900) {
+      cat.frame();
+      rest++;
+    }
+    assert.equal(cat.mod.demoRunning(), false, entry.kind + ' demo did not finish');
+  }
+  cat.dispose();
+  assert.equal(cat.mod.triggerMove(entries[0]), 'no-cat');
+});
+
+test('DSH state demos need an idle session, yield to the real state, and refuse while one runs', () => {
+  const idle = () => ({ ready: true, running: false, failed: false, sending: false, request: null, turn: 1, open: true });
+  const cat = liveHarness(idle());
+  const entry = (kind) => cat.mod.GALLERY.flatMap((group) => group.items).find((item) => item.kind === kind);
+
+  cat.host.current = { ...idle(), running: true, turn: 1, open: true };
+  assert.equal(cat.mod.triggerMove(entry('approval')), 'busy');
+  assert.equal(cat.mod.demoRunning(), false);
+  // A non-DSH trick may still play while the session runs, then hands back.
+  assert.equal(cat.mod.triggerMove(entry('knead')), 'ok');
+  assert.equal(cat.mod.triggerMove(entry('question')), 'busy', 'a second demo must wait');
+  cat.drive(60);
+  const first = cat.paints.length;
+  let leftKnead = false;
+  cat.drive(300);
+  const during = cat.paints.slice(first).map((paint) => paint.kind);
+  leftKnead = during.includes('wait');
+  assert(leftKnead, 'the cat should return to the real waiting state after the trick');
+  assert.equal(cat.mod.demoRunning(), false);
+
+  cat.host.current = idle();
+  cat.drive(2);
+  assert.equal(cat.mod.triggerMove(entry('approval')), 'ok');
+  cat.drive(30);
+  assert.equal(cat.paints.at(-1).kind, 'approval');
+  cat.host.current = { ...idle(), running: true, turn: 1, open: true };
+  cat.drive(4);
+  assert.equal(cat.mod.demoRunning(), false);
+  assert.equal(cat.paints.at(-1).kind, 'wait');
+
+  cat.host.current = { ...idle(), request: 'question' };
+  cat.drive(3);
+  assert.equal(cat.mod.triggerMove(entry('knead')), 'busy');
+  assert.equal(cat.paints.at(-1).kind, 'question');
+
+  cat.host.current = idle();
+  cat.drive(3);
+  assert.equal(cat.mod.triggerMove(entry('knead')), 'ok');
+  cat.dispose();
+  assert.equal(cat.mod.triggerMove(entry('knead')), 'no-cat');
+});
+
+test('every gallery card offers Trigger now, closes Settings, and starts the live move', () => {
+  const cat = liveHarness({ ready: true, running: false, failed: false, sending: false, request: null, turn: 1, open: true });
+  let closed = 0;
+  const tree = cat.mod.CatSettings({ close: () => closed++ });
+  const buttons = [];
+  (function walk(node) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (node.type === 'button' && node.props?.className === 'cat-trigger') buttons.push(node);
+    for (const child of node.children || []) walk(child);
+  })(tree);
+  assert.equal(buttons.length, 53);
+  const button = buttons.find((item) => item.props['aria-label'].includes('踩奶'));
+  assert(button && typeof button.props.onClick === 'function');
+  // The plugin detail view reuses this page, but closing it cannot reveal the
+  // composer; the button must leave that page and the cat alone.
+  button.props.onClick({ currentTarget: { closest: () => null } });
+  assert.equal(closed, 0);
+  assert.equal(cat.mod.demoRunning(), false);
+  // Inside the Settings dialog it starts the move and closes the dialog.
+  button.props.onClick({
+    currentTarget: { closest: (selector) => (selector === '[data-shortcut-modal="settings"]' ? {} : null) },
+  });
+  assert.equal(closed, 1);
+  assert.equal(cat.mod.demoRunning(), true);
+  cat.frame();
+  assert.equal(cat.paints.at(-1).kind, 'knead');
+  let frames = 0;
+  while (cat.mod.demoRunning() && frames < 600) {
+    cat.frame();
+    frames++;
+  }
+  assert.equal(cat.mod.demoRunning(), false);
+  cat.dispose();
 });
 test('the chase yields to typing, host requests and a shrunken card', () => {
   for (const event of ['typing', 'approval', 'resize']) {
