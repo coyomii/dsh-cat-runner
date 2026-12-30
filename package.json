@@ -1,6 +1,6 @@
 {
   "name": "dsh-cat-runner",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "type": "module",
   "description": "A DSH composer cat with twelve coats, playful scenes and session reactions.",
   "author": "coyomii",

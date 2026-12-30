@@ -1,6 +1,6 @@
-# 猫猫绕输入框
+# 框边喵
 
-猫猫默认在 DSH 消息输入框上沿休息，偶尔沿框线走一小段。标准大小为 38 × 30 px。散步时爪子朝着框线，跟随圆角转身，在底边四脚朝天向左跑。装饰层不占布局空间，点击猫猫时，下面的按钮也会收到点击。
+框边喵默认在 DSH 消息输入框上沿休息，偶尔沿框线走一小段。标准大小为 38 × 30 px。散步时爪子朝着框线，跟随圆角转身，在底边四脚朝天向左跑。装饰层不占布局空间，点击猫猫时，下面的按钮也会收到点击。
 
 ## 获取与安装
 
@@ -8,17 +8,17 @@ GitHub 仓库：`https://github.com/coyomii/dsh-cat-runner`
 
 npm：`https://www.npmjs.com/package/dsh-cat-runner`
 
-在 DSH 的插件管理里填入 `dsh-cat-runner@1.10.0` 安装，或让 Agent 执行：
+在 DSH 的插件管理里填入 `dsh-cat-runner@1.10.1` 安装，或让 Agent 执行：
 
 ```text
 plugin_manager install_bundle
-target: dsh-cat-runner@1.10.0
+target: dsh-cat-runner@1.10.1
 ```
 
 也可以使用 DSH CLI：
 
 ```powershell
-dsh plugin --profile desktop add dsh-cat-runner@1.10.0
+dsh plugin --profile desktop add dsh-cat-runner@1.10.1
 ```
 
 要用本地目录开发，在 **插件 / Plugins** 里选择 **添加插件**，再选择这个仓库目录；安装后刷新页面。已在 DSH `0.4.0-rc.1` 上验证。
@@ -27,7 +27,7 @@ dsh plugin --profile desktop add dsh-cat-runner@1.10.0
 
 打开 **设置 → 猫猫**。页面里可以切换活动节奏、性格和皮肤，调节大小、散步速度与随机事件频率，并浏览动作图鉴。所有选项即时生效；页面底部的「恢复默认设置」需要点两次确认。
 
-同一页也接入了 DSH 的插件管理：打开 **插件 → 猫猫绕输入框 → 设置** 即可看到并修改相同的设置。插件管理页里不会显示「立即触发」按钮（那里看不到输入框上的猫），需要现场演示时请到 **设置 → 猫猫**。
+同一页也接入了 DSH 的插件管理：打开 **插件 → 框边喵 → 设置** 即可看到并修改相同的设置。插件管理页里不会显示「立即触发」按钮（那里看不到输入框上的猫），需要现场演示时请到 **设置 → 猫猫**。
 
 | 活动节奏 | 表现 |
 | --- | --- |
