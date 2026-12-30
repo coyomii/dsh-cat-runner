@@ -1273,3 +1273,22 @@ test('long simulated sessions reach all tiers, avoid the last three scenes, and 
   for (const tier of tiers) assert(tier.kinds.some((id) => seen.has(id)));
   for (const id of [...tiers[0].kinds, ...tiers[1].kinds]) assert(seen.has(id), id);
 });
+
+test('README preview illustrations ship with the package for plugin details', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.ok(pkg.files.includes('docs'));
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const images = [...readme.matchAll(/!\[[^\]]+\]\((docs\/images\/[^)]+)\)/g)].map((m) => m[1]);
+  assert.deepEqual(images, ['docs/images/composer.svg', 'docs/images/coats.svg']);
+  const dimensions = {
+    'docs/images/composer.svg': 'width="640" height="360" viewBox="0 0 640 360"',
+    'docs/images/coats.svg': 'width="960" height="420" viewBox="0 0 960 420"',
+  };
+  for (const image of images) {
+    const svg = readFileSync(new URL('../' + image, import.meta.url), 'utf8');
+    assert.ok(svg.startsWith('<svg') && svg.includes(dimensions[image]));
+    assert.ok(Buffer.byteLength(svg) < 1024 * 1024);
+    assert.ok(!/https?:\/\/(?!www\.w3\.org\/2000\/svg)/.test(svg));
+    assert.ok(!/<script\b|<foreignObject\b|<text\b|<style\b|\son[a-z]+\s*=|javascript:/i.test(svg));
+  }
+});
