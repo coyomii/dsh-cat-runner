@@ -66,9 +66,9 @@ test('registers its settings page, Plugin Manager pages, nav icon and the origin
   assert.equal(typeof page.label, 'function');
   assert.equal(entries.get('settings.section.icon').id, 'composer-cat');
   assert.equal(entries.get('plugins.bundle.config').name, 'plugins.bundle.config');
-  assert.equal(entries.get('plugins.bundle.config').key, '@local/dsh-cat-runner');
+  assert.equal(entries.get('plugins.bundle.config').key, 'dsh-cat-runner');
   assert.equal(entries.get('plugins.row.config').name, 'plugins.row.config');
-  assert.equal(entries.get('plugins.row.config').key, '@local/dsh-cat-runner#cat-runner');
+  assert.equal(entries.get('plugins.row.config').key, 'dsh-cat-runner#cat-runner');
   const registration = entries.get('conversation.input.overlay');
   assert.equal(registration.id, 'composer-cat');
   assert.equal(registration.order, 30);
@@ -144,6 +144,55 @@ test('a blocked storage area still allows changing coats for the current window'
   assert.equal(mod.currentSkin(), 'orange');
   assert.equal(mod.selectSkin('tabby'), false);
   assert.equal(mod.currentSkin(), 'tabby');
+});
+
+test('legacy @local preferences migrate to the public storage prefix', () => {
+  const data = new Map([
+    ['@local/dsh-cat-runner/skin-v1', 'maine'],
+    ['@local/dsh-cat-runner/mouse-play-v1', 'false'],
+    ['@local/dsh-cat-runner/personality-v1', 'lively'],
+    ['@local/dsh-cat-runner/pace-v1', 'patrol'],
+    ['@local/dsh-cat-runner/events-v1', 'low'],
+    ['@local/dsh-cat-runner/size-v1', 'large'],
+    ['@local/dsh-cat-runner/speed-v1', 'fast'],
+    ['@local/dsh-cat-runner/petting-v1', 'off'],
+    ['@local/dsh-cat-runner/work-v1', 'off'],
+    ['@local/dsh-cat-runner/night-v1', 'on'],
+  ]);
+  const mod = load(1, {
+    localStorage: {
+      getItem: (key) => (data.has(key) ? data.get(key) : null),
+      setItem: (key, value) => data.set(key, value),
+    },
+  });
+  assert.equal(mod.SKIN_KEY, 'dsh-cat-runner/skin-v1');
+  assert.equal(mod.currentSkin(), 'maine');
+  assert.equal(mod.mousePlay.read(), false);
+  assert.deepEqual({ ...mod.readOptions() }, {
+    personality: 'lively',
+    pace: 'patrol',
+    events: 'low',
+    size: 'large',
+    speed: 'fast',
+    petting: 'off',
+    work: 'off',
+    night: 'on',
+  });
+  assert.equal(data.get('dsh-cat-runner/skin-v1'), 'maine');
+  assert.equal(data.get('dsh-cat-runner/petting-v1'), 'off');
+
+  // A value already stored under the public key wins over a stale legacy one.
+  const current = new Map([
+    ['@local/dsh-cat-runner/skin-v1', 'black'],
+    ['dsh-cat-runner/skin-v1', 'silver'],
+  ]);
+  const newer = load(2, {
+    localStorage: {
+      getItem: (key) => (current.has(key) ? current.get(key) : null),
+      setItem: (key, value) => current.set(key, value),
+    },
+  });
+  assert.equal(newer.currentSkin(), 'silver');
 });
 
 test('track closes and follows the tangent even at tiny card sizes', () => {

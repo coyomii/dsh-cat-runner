@@ -1,10 +1,26 @@
 {
-  "name": "@local/dsh-cat-runner",
+  "name": "dsh-cat-runner",
   "version": "1.10.0",
-  "private": true,
   "type": "module",
   "description": "A DSH composer cat with twelve coats, playful scenes and session reactions.",
+  "author": "coyomii",
   "license": "MIT",
+  "homepage": "https://github.com/coyomii/dsh-cat-runner#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/coyomii/dsh-cat-runner.git"
+  },
+  "bugs": {
+    "url": "https://github.com/coyomii/dsh-cat-runner/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cat",
+    "composer",
+    "pet"
+  ],
   "engines": {
     "dsh": "^0.3.0-rc.5 || >=0.4.0-rc.1 <0.5.0-0"
   },
@@ -20,6 +36,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "LICENSE",
     "README.md"
   ],
   "dsh": {

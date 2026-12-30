@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-cat-runner',
+  id: 'dsh-cat-runner',
   factory(require) {
     const React = require('react');
     const { useEffect, useRef } = React;
@@ -171,7 +171,36 @@ window.__ModuleLoader__.load({
       },
     };
 
-    const SKIN_KEY = '@local/dsh-cat-runner/skin-v1';
+    const STORAGE_PREFIX = 'dsh-cat-runner/';
+    const LEGACY_STORAGE_PREFIX = '@local/dsh-cat-runner/';
+    const PREFERENCE_SUFFIXES = [
+      'skin-v1',
+      'mouse-play-v1',
+      'personality-v1',
+      'pace-v1',
+      'events-v1',
+      'size-v1',
+      'speed-v1',
+      'petting-v1',
+      'work-v1',
+      'night-v1',
+    ];
+    // Local builds used the @local scope in every storage key. Copy those
+    // values once so renaming the public package keeps the user's cat as-is.
+    function migrateLegacyPreferences() {
+      try {
+        for (const suffix of PREFERENCE_SUFFIXES) {
+          const value = window.localStorage.getItem(LEGACY_STORAGE_PREFIX + suffix);
+          if (value !== null && window.localStorage.getItem(STORAGE_PREFIX + suffix) === null) {
+            window.localStorage.setItem(STORAGE_PREFIX + suffix, value);
+          }
+        }
+      } catch {
+        // Unavailable storage leaves every store on its in-memory fallback.
+      }
+    }
+    migrateLegacyPreferences();
+    const SKIN_KEY = STORAGE_PREFIX + 'skin-v1';
     function validSkin(id) {
       return typeof id === 'string' && Object.hasOwn(SKINS, id) ? id : 'orange';
     }
@@ -217,10 +246,7 @@ window.__ModuleLoader__.load({
     }
     const coat = preference(SKIN_KEY, validSkin);
     const { read: currentSkin, write: selectSkin, subscribe: subscribeSkin } = coat;
-    const mousePlay = preference(
-      '@local/dsh-cat-runner/mouse-play-v1',
-      (value) => value !== false && value !== 'false',
-    );
+    const mousePlay = preference(STORAGE_PREFIX + 'mouse-play-v1', (value) => value !== false && value !== 'false');
 
     const characters = {
       mellow: {
@@ -304,7 +330,7 @@ window.__ModuleLoader__.load({
       },
     };
     function choice(key, options, initial) {
-      return preference('@local/dsh-cat-runner/' + key + '-v1', (value) =>
+      return preference(STORAGE_PREFIX + key + '-v1', (value) =>
         options.includes(value) ? value : initial,
       );
     }
@@ -3554,7 +3580,7 @@ ${curledTail(id, c, longHair)}
           ctx.slots.register(
             {
               name: 'plugins.bundle.config',
-              key: '@local/dsh-cat-runner',
+              key: 'dsh-cat-runner',
             },
             CatManagerSettings,
           ),
@@ -3563,7 +3589,7 @@ ${curledTail(id, c, longHair)}
           ctx.slots.register(
             {
               name: 'plugins.row.config',
-              key: '@local/dsh-cat-runner#cat-runner',
+              key: 'dsh-cat-runner#cat-runner',
             },
             CatManagerSettings,
           ),
