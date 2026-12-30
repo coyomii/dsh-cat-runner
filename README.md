@@ -10,7 +10,7 @@
 
 ![框边喵的十二款皮肤：奶油橘、狸花猫、奶牛猫、纯白猫、纯黑猫、金渐层、银渐层、缅因猫、三花猫、暹罗猫、英短蓝猫、布偶猫](docs/images/coats.svg)
 
-十二款皮肤都来自插件当前的猫猫图鉴，可在「设置 → 猫猫」中实时预览并切换。插件详情页使用本 README，因此也会显示这两张图。
+十二款皮肤都来自插件当前的猫猫图鉴，可在「设置 → 猫猫」中实时预览并切换。插件详情的「概述」页显示独立的[使用指南](docs/USER-GUIDE.md)；本 README 保留安装与开发信息。
 
 ## 获取与安装
 
@@ -18,17 +18,17 @@ GitHub 仓库：`https://github.com/coyomii/dsh-cat-runner`
 
 npm：`https://www.npmjs.com/package/dsh-cat-runner`
 
-在 DSH 的插件管理里填入 `dsh-cat-runner@1.10.2` 安装，或让 Agent 执行：
+在 DSH 的插件管理里填入 `dsh-cat-runner@1.10.3` 安装，或让 Agent 执行：
 
 ```text
 plugin_manager install_bundle
-target: dsh-cat-runner@1.10.2
+target: dsh-cat-runner@1.10.3
 ```
 
 也可以使用 DSH CLI：
 
 ```powershell
-dsh plugin --profile desktop add dsh-cat-runner@1.10.2
+dsh plugin --profile desktop add dsh-cat-runner@1.10.3
 ```
 
 要用本地目录开发，在 **插件 / Plugins** 里选择 **添加插件**，再选择这个仓库目录；安装后刷新页面。已在 DSH `0.4.0-rc.1` 上验证。

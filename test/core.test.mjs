@@ -1292,3 +1292,32 @@ test('README preview illustrations ship with the package for plugin details', ()
     assert.ok(!/<script\b|<foreignObject\b|<text\b|<style\b|\son[a-z]+\s*=|javascript:/i.test(svg));
   }
 });
+
+test('localized overview guides are declared, packaged and contain usage rather than installation', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.ok(pkg.files.includes('docs'));
+  const guides = { zh: 'docs/USER-GUIDE.md', en: 'docs/USER-GUIDE.en.md' };
+  for (const [language, path] of Object.entries(guides)) {
+    const locale = JSON.parse(readFileSync(new URL(`../locale/${language}.json`, import.meta.url), 'utf8'));
+    assert.equal(locale.meta.detail, path);
+    const text = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+    assert.ok(Buffer.byteLength(text) < 1024 * 1024);
+    assert.ok(!/(?:github\.com|npmjs\.com|install_bundle|plugin_manager|dsh plugin\b|获取与安装|## Install)/i.test(text));
+    const images = [...text.matchAll(/!\[[^\]]+\]\(([^)]+)\)/g)].map((match) => match[1]);
+    assert.deepEqual(images, ['images/composer.svg', 'images/coats.svg']);
+    for (const image of images) {
+      assert.ok(!image.startsWith('/') && !image.includes('..'));
+      assert.ok(readFileSync(new URL('../docs/' + image, import.meta.url)).length < 1024 * 1024);
+    }
+  }
+  const zh = readFileSync(new URL('../docs/USER-GUIDE.md', import.meta.url), 'utf8');
+  assert.ok(zh.startsWith('# 框边喵使用指南'));
+  assert.match(zh, /^## 设置$/mu);
+  assert.match(zh, /^## 动作图鉴$/mu);
+  assert.match(zh, /^## 数据与隐私$/mu);
+  assert.ok(!/## 开发与验证/.test(zh));
+  const en = readFileSync(new URL('../docs/USER-GUIDE.en.md', import.meta.url), 'utf8');
+  assert.ok(en.startsWith('# Composer Cat User Guide'));
+  assert.match(en, /^## Settings$/mu);
+  assert.match(en, /^## Move gallery$/mu);
+});
